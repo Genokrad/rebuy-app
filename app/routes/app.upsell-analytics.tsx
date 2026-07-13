@@ -150,9 +150,9 @@ export default function UpsellAnalytics() {
               <Text as="p" tone="subdued" variant="bodySm">
                 Includes line items that are either a cart upsell (
                 <code>_source = cart_upsell</code>) or carry a target bundle
-                discount (ARTDUO / GYMDUO / JUNGLEDUO / KISSENDUO — codes or
-                automatic). Revenue is net of all discounts. Fetched via a
-                Shopify bulk operation — large ranges may take a moment.
+                discount (ARTDUO / GYMDUO / JUNGLEDUO / KISSENDUO / CUSHIONDUO —
+                codes or automatic). Revenue is net of all discounts. Fetched via
+                a Shopify bulk operation — large ranges may take a moment.
               </Text>
             </BlockStack>
           </Card>

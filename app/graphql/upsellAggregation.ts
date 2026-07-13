@@ -24,6 +24,7 @@ export const TARGET_DISCOUNT_NAMES = [
   "GYMDUO",
   "JUNGLEDUO",
   "KISSENDUO",
+  "CUSHIONDUO",
 ];
 
 // ---------------------------------------------------------------------------

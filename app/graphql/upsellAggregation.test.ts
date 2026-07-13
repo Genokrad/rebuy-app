@@ -172,6 +172,26 @@ describe("aggregateUpsellOrders", () => {
     expect(item.net_total).toBe(15);
   });
 
+  it("tracks every configured bundle discount by default", () => {
+    const names = ["ARTDUO", "GYMDUO", "JUNGLEDUO", "KISSENDUO", "CUSHIONDUO"];
+    for (const name of names) {
+      const orders = [
+        order({
+          lineItems: [
+            line({
+              originalUnitPrice: 10,
+              discountAllocations: [autoAlloc(1, name)],
+            }),
+          ],
+        }),
+      ];
+      const result = aggregateUpsellOrders(orders, opts);
+      expect(result.orders, `${name} should qualify`).toHaveLength(1);
+      expect(result.orders[0].upsell_items[0].matched_discounts).toEqual([name]);
+      expect(result.orders[0].upsell_revenue).toBe(9); // 10 - 1
+    }
+  });
+
   it("matches target discount names case-insensitively", () => {
     const orders = [
       order({

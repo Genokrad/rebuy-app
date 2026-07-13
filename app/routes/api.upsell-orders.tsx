@@ -15,7 +15,7 @@ function toDateOnly(date: Date): string {
  *   from, to            ISO date strings (default: last 30 days)
  *   include_refunds     "true" to keep cancelled / refunded orders (default: excluded)
  *   discount_names      comma-separated bundle-discount names to match
- *                       (default: ARTDUO,GYMDUO,JUNGLEDUO,KISSENDUO)
+ *                       (default: ARTDUO,GYMDUO,JUNGLEDUO,KISSENDUO,CUSHIONDUO)
  *
  * Returns per-order revenue for line items that are EITHER a cart upsell
  * (_source = cart_upsell) OR carry one of the target bundle discounts, net of
