@@ -1,5 +1,6 @@
 import type { BaseWidgetSettingsProps } from "./types";
 import { ProductsPageWidgetSettings } from "./products-page";
+import { AccessoriesWidgetSettings } from "./products-page-accessories";
 import { CartWidgetSettings } from "./CartWidgetSettings";
 import { CheckoutWidgetSettings } from "./checkout";
 
@@ -9,6 +10,8 @@ export function WidgetSettingsRouter(props: BaseWidgetSettingsProps) {
   switch (widgetType) {
     case "products-page":
       return <ProductsPageWidgetSettings {...props} />;
+    case "products-page-accessories":
+      return <AccessoriesWidgetSettings {...props} />;
     case "cart":
       return <CartWidgetSettings {...props} />;
     case "checkout":
@@ -17,7 +20,7 @@ export function WidgetSettingsRouter(props: BaseWidgetSettingsProps) {
       return (
         <div>
           Unknown widget type: {widgetType}. Please use one of: products-page,
-          cart, checkout
+          products-page-accessories, cart, checkout
         </div>
       );
   }

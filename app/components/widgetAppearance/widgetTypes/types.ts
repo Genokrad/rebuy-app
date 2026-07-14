@@ -1,4 +1,8 @@
-export type WidgetType = "products-page" | "cart" | "checkout";
+export type WidgetType =
+  | "products-page"
+  | "products-page-accessories"
+  | "cart"
+  | "checkout";
 
 // PreviewTexts используется для products-page виджета
 export interface PreviewTexts {
@@ -15,6 +19,21 @@ export interface PreviewTexts {
   addedButtonBackgroundColor?: string;
 }
 
+// AccessoriesTexts используется для products-page-accessories виджета.
+// Это простой список аксессуаров на PDP: картинка, название, цена и кнопка
+// "в корзину" на каждой строке. Скидок здесь нет — поэтому нет ни полей
+// discountText/maxDiscountText, ни totalPriceLabel.
+export interface AccessoriesTexts {
+  title?: string;
+  addToCartLabel?: string; // aria-label для кнопки-иконки
+  widgetBackgroundColor?: string;
+  titleColor?: string;
+  productTitleColor?: string;
+  priceColor?: string;
+  buttonBackgroundColor?: string;
+  buttonIconColor?: string;
+}
+
 // CheckoutTexts используется для checkout виджета
 export interface CheckoutTexts {
   heading?: string;
@@ -22,15 +41,15 @@ export interface CheckoutTexts {
   buttonVariant?: "primary" | "secondary" | "plain";
 }
 
+export type AnyWidgetTexts = PreviewTexts | CheckoutTexts | AccessoriesTexts;
+
 export interface BaseWidgetSettingsProps {
   widgetId: string;
   widgetType: WidgetType;
   settings: any;
-  appearanceTexts: Record<string, PreviewTexts | CheckoutTexts>;
+  appearanceTexts: Record<string, AnyWidgetTexts>;
   availableLocales: string[];
-  onSave: (
-    appearanceTexts: Record<string, PreviewTexts | CheckoutTexts>,
-  ) => void;
+  onSave: (appearanceTexts: Record<string, AnyWidgetTexts>) => void;
   isSaving?: boolean;
 }
 

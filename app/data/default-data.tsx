@@ -10,6 +10,14 @@ export const widgetCards = [
     icon: <ProductSvg />,
   },
   {
+    id: "products-page-accessories",
+    title: "Accessories widget",
+    type: "products-page-accessories",
+    description:
+      "Simple accessory list on the product page: image, title, price and an add-to-cart button per row. No bundle discount.",
+    icon: <ProductSvg />,
+  },
+  {
     id: "cart",
     title: "Cart",
     type: "cart",

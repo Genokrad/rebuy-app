@@ -669,19 +669,28 @@ export async function updateWidget(
   };
 }
 
-export async function cloneWidget(id: string): Promise<Widget> {
+/**
+ * Клонирует виджет вместе со всем деревом товаров и настройками.
+ *
+ * `options.type` позволяет склонировать виджет В ДРУГОЙ ТИП — так новый виджет
+ * (например, products-page-accessories) переиспользует товары, которые долго
+ * настраивались в старом, вместо ручной настройки с нуля. Настройки внешнего
+ * вида копируются как есть; поля, которых нет у нового типа (скидки и т.п.),
+ * им просто игнорируются.
+ */
+export async function cloneWidget(
+  id: string,
+  options?: { name?: string; type?: string },
+): Promise<Widget> {
   // Загружаем исходный виджет в "старом" формате
   const original = await getWidgetById(id);
   if (!original) {
     throw new Error(`Widget with id ${id} not found`);
   }
 
-  // Создаем новый виджет с теми же полями, но новым ID
-  const clonedName = original.name;
-
   const newWidget = await createWidget(
-    clonedName,
-    original.type,
+    options?.name ?? original.name,
+    options?.type ?? original.type,
     original.shop,
     original.products,
     (original as any).settings,

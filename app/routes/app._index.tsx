@@ -235,11 +235,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
   }
 
-  // Проверяем, это запрос на клонирование виджета
+  // Проверяем, это запрос на клонирование виджета.
+  // cloneAsType позволяет склонировать виджет в другой тип (например,
+  // products-page -> products-page-accessories), сохранив все товары.
   const cloneWidgetId = formData.get("cloneWidgetId") as string | null;
   if (cloneWidgetId) {
+    const cloneAsType = formData.get("cloneAsType") as string | null;
+    const cloneName = formData.get("cloneName") as string | null;
     try {
-      const widget = await cloneWidget(cloneWidgetId);
+      const widget = await cloneWidget(cloneWidgetId, {
+        type: cloneAsType || undefined,
+        name: cloneName || undefined,
+      });
       return { success: true, cloned: true, widget, error: null };
     } catch (error) {
       console.error("Error cloning widget:", error);
@@ -326,8 +333,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { error: "Missing widget type or name", success: false };
   }
 
+  // Если указан источник — создаём виджет как копию существующего
+  // (товары + настройки), но с новым именем и выбранным типом.
+  const copyFromWidgetId = formData.get("copyFromWidgetId") as string | null;
+
   try {
-    const widget = await createWidget(widgetName, widgetType, session.shop);
+    const widget = copyFromWidgetId
+      ? await cloneWidget(copyFromWidgetId, {
+          name: widgetName,
+          type: widgetType,
+        })
+      : await createWidget(widgetName, widgetType, session.shop);
     return { success: true, widget, error: null };
   } catch (error) {
     console.error("Error creating widget:", error);
@@ -364,9 +380,19 @@ export default function Index() {
     fetcher.submit(formData, { method: "POST" });
   };
 
-  const handleCloneWidget = (widgetId: string) => {
+  const handleCloneWidget = (widgetId: string, asType?: string) => {
     const formData = new FormData();
     formData.append("cloneWidgetId", widgetId);
+
+    // Клон в другой тип: копируем товары и настройки, но меняем вёрстку.
+    if (asType) {
+      formData.append("cloneAsType", asType);
+      const source = loaderData.widgets?.find((w) => w.id === widgetId);
+      if (source) {
+        formData.append("cloneName", `${source.name} (Accessories)`);
+      }
+    }
+
     fetcher.submit(formData, { method: "POST" });
   };
 

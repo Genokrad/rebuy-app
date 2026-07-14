@@ -15,6 +15,10 @@ export function useWidgetData(blockId: string): UseWidgetDataResult {
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<WidgetSettings | null>(null);
   const [config, setConfig] = useState<WidgetConfig | null>(null);
+  // Тип виджета из БД (ответ API). Он — источник истины: в liquid-блоке
+  // widgetType захардкожен как "products-page", поэтому полагаться на него
+  // нельзя, иначе новые типы виджетов не отрендерятся без правки темы.
+  const [apiWidgetType, setApiWidgetType] = useState<string | null>(null);
 
   // Получаем конфигурацию из объекта конфигов по blockId
   useEffect(() => {
@@ -105,6 +109,11 @@ export function useWidgetData(blockId: string): UseWidgetDataResult {
             setSettings(data.widget.settings);
           }
 
+          // Тип виджета берём из БД — он определяет, какой layout рендерить
+          if (data?.widget?.type) {
+            setApiWidgetType(data.widget.type);
+          }
+
           setLoading(false);
         }
       } catch (err) {
@@ -134,7 +143,8 @@ export function useWidgetData(blockId: string): UseWidgetDataResult {
     currentProductId: config?.currentProductId || "",
     sellenceWidgetId: config?.sellenceWidgetId,
     shop: config?.shop,
-    widgetType: config?.widgetType || "products-page",
+    // Приоритет у типа из БД; конфиг из liquid — только фолбэк.
+    widgetType: apiWidgetType || config?.widgetType || "products-page",
     locale: config?.locale,
   };
 }

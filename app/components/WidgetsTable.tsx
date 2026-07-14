@@ -13,11 +13,14 @@ import { DeleteIcon, EditIcon, DuplicateIcon } from "@shopify/polaris-icons";
 import { formatDate } from "../services/utils";
 import type { Widget } from "./types";
 
+export const ACCESSORIES_TYPE = "products-page-accessories";
+
 interface WidgetsTableProps {
   widgets: Widget[];
   deleteWidget: (widgetId: string) => void;
   handleEditeWidgets: (widgets: string, name: string, type: string) => void;
-  onCloneWidget: (widgetId: string) => void;
+  // asType позволяет склонировать виджет в другой тип, сохранив все товары
+  onCloneWidget: (widgetId: string, asType?: string) => void;
   onUpdateWidgetType: (widgetId: string, newType: string) => void;
 }
 
@@ -30,6 +33,7 @@ export function WidgetsTable({
 }: WidgetsTableProps) {
   const widgetTypeOptions = [
     { label: "Products page", value: "products-page" },
+    { label: "Products page — Accessories", value: ACCESSORIES_TYPE },
     { label: "Cart", value: "cart" },
     { label: "Checkout page", value: "checkout" },
   ];
@@ -69,6 +73,16 @@ export function WidgetsTable({
         accessibilityLabel="Clone widget"
         onClick={() => onCloneWidget(widget.id)}
       />
+      {/* Копия виджета со всеми товарами, но в новой (Accessories) вёрстке.
+          Так не нужно заново настраивать долго собранный список товаров. */}
+      {widget.type !== ACCESSORIES_TYPE && (
+        <Button
+          accessibilityLabel="Duplicate as Accessories widget"
+          onClick={() => onCloneWidget(widget.id, ACCESSORIES_TYPE)}
+        >
+          → Accessories
+        </Button>
+      )}
       <Button
         icon={DeleteIcon}
         accessibilityLabel="Delete widget"

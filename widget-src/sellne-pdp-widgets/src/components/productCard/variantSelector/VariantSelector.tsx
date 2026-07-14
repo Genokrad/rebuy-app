@@ -1,5 +1,48 @@
+import { useState } from "react";
 import styles from "../ProductCard.module.css";
 import type { VariantSelectorProps } from "../../../types";
+import { resolveSwatchColor, isLightSwatch } from "../../../utils/colorHex";
+
+/**
+ * Кружок варианта: показываем картинку свотча, а если её нет или она
+ * не загрузилась (404) — заливаем кружок самим цветом.
+ */
+function Swatch({ value, imageUrl }: { value: string; imageUrl: string }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (!imageUrl || imageFailed) {
+    return (
+      <span
+        className={styles.variantsListSwatch}
+        style={{
+          display: "inline-block",
+          width: 20,
+          height: 20,
+          borderRadius: "50%",
+          background: resolveSwatchColor(value),
+          // Светлые цвета иначе сливаются с белым фоном
+          boxShadow: isLightSwatch(value)
+            ? "inset 0 0 0 1px rgba(0,0,0,0.18)"
+            : undefined,
+        }}
+        title={value}
+        aria-label={value}
+      />
+    );
+  }
+
+  return (
+    <span className={styles.variantsListSwatch}>
+      <img
+        src={imageUrl}
+        alt={value}
+        width="20"
+        height="20"
+        onError={() => setImageFailed(true)}
+      />
+    </span>
+  );
+}
 
 const VariantSelector = ({
   optionName,
@@ -25,9 +68,7 @@ const VariantSelector = ({
               onChange={() => onSelect(value)}
               className={styles.variantsListInput}
             />
-            <span className={styles.variantsListSwatch}>
-              <img src={imageUrl} alt={value} width="20" height="20" />
-            </span>
+            <Swatch value={value} imageUrl={imageUrl} />
           </label>
         );
       })}

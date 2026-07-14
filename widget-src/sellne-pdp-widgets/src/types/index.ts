@@ -215,28 +215,47 @@ export interface AppProps {
 /**
  * Настройки виджета
  */
+/**
+ * Тексты и цвета виджета products-page (бандл со скидкой)
+ */
+export interface ProductsPageTexts {
+  title?: string;
+  addedText?: string;
+  addText?: string;
+  totalPriceLabel?: string;
+  discountText?: string;
+  addToCartText?: string;
+  maxDiscountText?: string;
+  nextDiscountText?: string;
+  widgetBackgroundColor?: string;
+  buttonBackgroundColor?: string;
+  addedButtonBackgroundColor?: string;
+}
+
+/**
+ * Тексты и цвета виджета products-page-accessories (простой список аксессуаров).
+ * Скидок нет — каждый товар добавляется в корзину отдельно.
+ */
+export interface AccessoriesTexts {
+  title?: string;
+  addToCartLabel?: string;
+  widgetBackgroundColor?: string;
+  titleColor?: string;
+  productTitleColor?: string;
+  priceColor?: string;
+  buttonBackgroundColor?: string;
+  buttonIconColor?: string;
+}
+
 export interface WidgetSettings {
   discounts?: Array<Record<string, number>>;
   placements?: string[];
   slideCount?: number;
   title?: string;
   applyDiscountToEntireOrder?: boolean;
-  appearanceTexts?: Record<
-    string,
-    {
-      title?: string;
-      addedText?: string;
-      addText?: string;
-      totalPriceLabel?: string;
-      discountText?: string;
-      addToCartText?: string;
-      maxDiscountText?: string;
-      nextDiscountText?: string;
-      widgetBackgroundColor?: string;
-      buttonBackgroundColor?: string;
-      addedButtonBackgroundColor?: string;
-    }
-  >;
+  // Виджет может быть склонирован из другого типа, поэтому в appearanceTexts
+  // могут лежать поля обоих наборов — каждый виджет читает только свои.
+  appearanceTexts?: Record<string, ProductsPageTexts & AccessoriesTexts>;
 }
 
 /**

@@ -3,11 +3,13 @@ import { useWidgetData } from "./hooks/useWidgetData";
 import type { AppProps } from "./types";
 import styles from "./App.module.css";
 import { ProductsPageWidget } from "./widgets/ProductsPageWidget/ProductsPageWidget";
+import { AccessoriesWidget } from "./widgets/AccessoriesWidget/AccessoriesWidget";
 
 function App({ blockId }: AppProps) {
   const widgetData = useWidgetData(blockId);
 
-  const { loading, error, products, sellenceWidgetId, widgetId } = widgetData;
+  const { loading, error, products, sellenceWidgetId, widgetId, widgetType } =
+    widgetData;
 
   // Когда данные успешно загружены, делаем виджет видимым (display: flex)
   useEffect(() => {
@@ -57,9 +59,15 @@ function App({ blockId }: AppProps) {
     );
   }
 
-  // TODO: В будущем здесь будет выбор виджета на основе widgetType
-  // Пока просто рендерим ProductsPageWidget
-  return <ProductsPageWidget widgetData={widgetData} />;
+  // Выбор layout'а по типу виджета из БД (см. useWidgetData: тип приходит из
+  // ответа API, а не из liquid-конфига — иначе новые типы не отрендерятся).
+  switch (widgetType) {
+    case "products-page-accessories":
+      return <AccessoriesWidget widgetData={widgetData} />;
+    case "products-page":
+    default:
+      return <ProductsPageWidget widgetData={widgetData} />;
+  }
 }
 
 export default App;
