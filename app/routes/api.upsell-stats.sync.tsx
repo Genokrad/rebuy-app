@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
+import { json } from "@remix-run/node";
 
 import { logError } from "../modules/error-log/errorLog.server";
 import { seesAllStores } from "../modules/upsell-stats/access.server";
@@ -12,15 +13,15 @@ import { authenticate } from "../shopify.server";
 export async function action({ request }: ActionFunctionArgs) {
   const { session } = await authenticate.admin(request);
   if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+    return json({ error: "Method not allowed" }, { status: 405 });
   }
   const body = (await request.json().catch(() => null)) as { shop?: unknown } | null;
   const shop = typeof body?.shop === "string" ? body.shop : session.shop;
   if (shop !== session.shop && !seesAllStores(session.shop)) {
-    return Response.json({ error: "This store may only update itself" }, { status: 403 });
+    return json({ error: "This store may only update itself" }, { status: 403 });
   }
   if (!(await isConnectedShop(shop))) {
-    return Response.json({ error: "Unknown or disconnected store" }, { status: 404 });
+    return json({ error: "Unknown or disconnected store" }, { status: 404 });
   }
   // collectShop never throws once started and refuses a second run of the
   // same store, so repeated clicks are harmless.
@@ -28,5 +29,5 @@ export async function action({ request }: ActionFunctionArgs) {
     console.error(`[upsell-stats] manual run for ${shop} crashed`, error);
     void logError("collector", error, { shop, context: { trigger: "manual" } });
   });
-  return Response.json({ started: true }, { status: 202 });
+  return json({ started: true }, { status: 202 });
 }

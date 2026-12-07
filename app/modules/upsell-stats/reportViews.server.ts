@@ -1,3 +1,4 @@
+import { json } from "@remix-run/node";
 import prisma from "../../db.server";
 import { latestFxDay } from "../fx-rates/fxRates.server";
 import { ForbiddenError } from "./access.server";
@@ -175,10 +176,10 @@ export async function isConnectedShop(shop: string): Promise<boolean> {
 // anything else is rethrown.
 export function badRequestResponse(error: unknown): Response {
   if (error instanceof ForbiddenError) {
-    return Response.json({ error: error.message }, { status: 403 });
+    return json({ error: error.message }, { status: 403 });
   }
   if (error instanceof BadRequestError) {
-    return Response.json({ error: error.message }, { status: 400 });
+    return json({ error: error.message }, { status: 400 });
   }
   throw error;
 }
