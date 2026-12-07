@@ -223,3 +223,21 @@ model MarketWarehouse {
   @@index([shop])
   @@index([marketId])
 }
+
+// Registry of installed stores: the tenant every background job iterates.
+// A row appears on the first admin visit or from an existing offline session
+// (app/modules/shops) and is never deleted, so collected statistics keep
+// their owner after an uninstall.
+model Shop {
+  shop             String    @id // <name>.myshopify.com
+  // Display / conversion cache of what Shopify says (refreshed by each
+  // collector run); null until the first run.
+  name             String?
+  currency         String?   @db.VarChar(3)
+  ianaTimezone     String?
+  installedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  // Set when the app is uninstalled or Shopify refuses the offline token;
+  // cleared by the next admin visit. Background jobs skip such stores.
+  disconnectedAt   DateTime? @db.Timestamptz(3)
+  disconnectReason String?
+}

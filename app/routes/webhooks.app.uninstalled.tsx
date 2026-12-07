@@ -1,6 +1,7 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { markShopDisconnected } from "../modules/shops/shops.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { shop, session, topic } = await authenticate.webhook(request);
@@ -10,6 +11,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (session) {
     await db.session.deleteMany({ where: { shop } });
   }
+  // Background jobs stop calling Shopify for this store; its collected
+  // statistics stay. Idempotent, so webhook retries are harmless.
+  await markShopDisconnected(shop, "App uninstalled");
 
   return new Response();
 };
