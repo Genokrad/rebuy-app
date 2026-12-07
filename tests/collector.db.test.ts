@@ -167,6 +167,50 @@ describe.skipIf(!hasTestDatabase)("collectShop", () => {
     expect(second).toEqual({ status: "busy" });
     expect(await prisma.upsellSyncRun.count()).toBe(1);
   });
+
+  it("refuses a run while another process has one open for the store", async () => {
+    await prisma.upsellSyncRun.create({ data: { shop: SHOP } });
+    const { factory, queries } = fakeGateway();
+    const outcome = await collectShop(SHOP, factory, NOW);
+
+    expect(outcome).toEqual({ status: "busy" });
+    expect(queries).toEqual([]);
+    expect(await prisma.upsellSyncRun.count()).toBe(1);
+    // Nothing of this process is left behind: the next call reaches the database again.
+    expect(await collectShop(SHOP, factory, NOW)).toEqual({ status: "busy" });
+  });
+
+  it("allows open runs of different stores and a new run after one finished", async () => {
+    await prisma.shop.create({ data: { shop: "two.myshopify.com" } });
+    await prisma.upsellSyncRun.create({ data: { shop: "two.myshopify.com" } });
+    const { factory } = fakeGateway();
+
+    expect((await collectShop(SHOP, factory, NOW)).status).toBe("ok");
+    expect((await collectShop(SHOP, factory, NOW)).status).toBe("ok");
+  });
+
+  it("ends clean when a restarting process closed the run while it was going", async () => {
+    const { factory } = fakeGateway({ onFetch: closeInterruptedRuns });
+    const outcome = await collectShop(SHOP, factory, NOW);
+
+    expect(outcome.status).toBe("ok");
+    const run = await lastRun();
+    expect(run.error).toBeNull();
+    expect(run.finishedAt).not.toBeNull();
+  });
+
+  it("keeps the store connected when its session cannot be loaded for a while", async () => {
+    const outcome = await collectShop(
+      SHOP,
+      async () => {
+        throw new Error("Can't reach database server");
+      },
+      NOW,
+    );
+
+    expect(outcome).toEqual({ status: "failed", error: "Can't reach database server" });
+    expect((await shopRow()).disconnectedAt).toBeNull();
+  });
 });
 
 describe.skipIf(!hasTestDatabase)("runUpsellSweep", () => {

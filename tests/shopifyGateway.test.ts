@@ -1,0 +1,93 @@
+import { GraphqlQueryError, HttpResponseError } from "@shopify/shopify-api";
+import { SessionNotFoundError } from "@shopify/shopify-app-remix/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ShopDisconnectedError,
+  createShopifyGateway,
+  permanentRefusal,
+} from "../app/modules/upsell-stats/shopifyGateway.server";
+
+const admin = vi.hoisted(() => vi.fn());
+vi.mock("../app/shopify.server", () => ({ unauthenticated: { admin } }));
+
+const httpError = (code: number) =>
+  new HttpResponseError({
+    message: `Received an error response (${code})`,
+    code,
+    statusText: "",
+    body: {},
+    headers: {},
+  });
+
+const graphqlError = (code: string) =>
+  new GraphqlQueryError({
+    message: "Access denied for orders field.",
+    response: {},
+    headers: {},
+    body: {
+      errors: {
+        graphQLErrors: [{ message: "Access denied for orders field.", extensions: { code } }],
+      },
+    },
+  });
+
+describe("permanentRefusal", () => {
+  it("names the refusals only a person can lift", () => {
+    expect(permanentRefusal(httpError(401))).toBe("Shopify refused the access token");
+    expect(permanentRefusal(httpError(404))).toBe("Shopify does not know this store");
+    expect(permanentRefusal(graphqlError("ACCESS_DENIED"))).toBe(
+      "Shopify denied access: Access denied for orders field.",
+    );
+  });
+
+  it("treats everything else as temporary", () => {
+    for (const error of [
+      httpError(402),
+      httpError(403),
+      httpError(423),
+      httpError(429),
+      httpError(500),
+      httpError(503),
+      graphqlError("THROTTLED"),
+      graphqlError("INTERNAL_SERVER_ERROR"),
+      new Error("fetch failed"),
+      new Error("Can't reach database server"),
+      null,
+    ]) {
+      expect(permanentRefusal(error)).toBeNull();
+    }
+  });
+});
+
+describe("createShopifyGateway", () => {
+  beforeEach(() => {
+    admin.mockReset();
+  });
+
+  it("reports a store without an offline session as disconnected", async () => {
+    admin.mockRejectedValue(new SessionNotFoundError("Could not find a session"));
+    await expect(createShopifyGateway("one.myshopify.com")).rejects.toBeInstanceOf(
+      ShopDisconnectedError,
+    );
+  });
+
+  it("does not blame the store when session storage fails", async () => {
+    const outage = new Error("Can't reach database server");
+    admin.mockRejectedValue(outage);
+    await expect(createShopifyGateway("one.myshopify.com")).rejects.toBe(outage);
+  });
+
+  it("disconnects on a refused token and not on a server error", async () => {
+    const graphql = vi.fn();
+    admin.mockResolvedValue({ admin: { graphql } });
+    const gateway = await createShopifyGateway("one.myshopify.com");
+
+    graphql.mockRejectedValueOnce(httpError(401));
+    await expect(gateway.fetchShopDetails()).rejects.toBeInstanceOf(ShopDisconnectedError);
+
+    const unavailable = httpError(503);
+    graphql.mockRejectedValueOnce(unavailable);
+    await expect(gateway.fetchShopDetails()).rejects.toBe(unavailable);
+  });
+});
