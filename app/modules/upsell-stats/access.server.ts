@@ -1,15 +1,14 @@
 // Who may see what of the cart sales statistics.
 //
-// Every store with the app sees its own figures and may start its own
-// collection. Seeing the other stores, the all-stores table, starting a
-// collection for another store and editing the app-wide bundle discount list
-// are for the stores named in the environment:
+// By default every store with the app sees every store, may update any of
+// them and edit the app-wide bundle discount list: the app is installed only
+// in the owner's own stores (decided by the owner).
+//
+// If that ever stops being true, name the stores that keep this access:
 //
 //   UPSELL_STATS_ADMIN_SHOPS=one.myshopify.com,two.myshopify.com
 //
-// Unset or empty means no store is named: each sees only itself. The app is
-// installable by any store (AppStore distribution), so the default must not
-// be "everyone".
+// Every store not named then sees and updates only itself.
 
 export class ForbiddenError extends Error {}
 
@@ -23,7 +22,8 @@ function adminShops(): Set<string> {
 }
 
 export function seesAllStores(sessionShop: string): boolean {
-  return adminShops().has(sessionShop.toLowerCase());
+  const named = adminShops();
+  return named.size === 0 || named.has(sessionShop.toLowerCase());
 }
 
 // The store a request may act on: its own, or any when it sees all stores.

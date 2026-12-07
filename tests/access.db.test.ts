@@ -122,11 +122,16 @@ describe.skipIf(!hasTestDatabase)("access between stores", () => {
     expect(await saved.json()).toEqual({ bundleDiscountNames: ["NEWDUO"], canEdit: true });
   });
 
-  it("names nobody when the variable is not set", async () => {
+  it("lets every store see every store when the variable is not set", async () => {
     delete process.env.UPSELL_STATS_ADMIN_SHOPS;
-    current.shop = OWNER;
+    current.shop = STRANGER;
+
     const others = await ordersLoader(get(`/api/upsell-stats/orders?shop=${OTHER}`));
-    expect(others.status).toBe(403);
+    expect((await others.json()).orders.total).toBe(1);
+    const summary = await (await summaryLoader(get("/api/upsell-stats/summary"))).json();
+    expect(summary.shops).toHaveLength(3);
+    const settings = await (await settingsLoader(get("/api/upsell-stats/settings"))).json();
+    expect(settings.canEdit).toBe(true);
   });
 
   it("keeps the old orders endpoint to the store it is asked from", async () => {
