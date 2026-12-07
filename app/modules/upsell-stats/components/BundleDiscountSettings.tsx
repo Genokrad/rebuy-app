@@ -77,9 +77,9 @@ export function BundleDiscountSettings() {
           <Banner tone="warning">
             <BlockStack gap="200">
               <Text as="p">
-                Saving reloads the last 60 days of orders for every store with the new list;
-                this takes a few minutes. Orders older than 60 days keep what the old list
-                selected.
+                Saving applies the new list to every store at once, for any period. Only
+                orders collected by this app can be counted: lines with a discount are
+                stored from the first collection on.
               </Text>
               <InlineStack gap="200">
                 <Button
@@ -87,7 +87,7 @@ export function BundleDiscountSettings() {
                   loading={save.isPending}
                   onClick={() => save.mutate(names, { onSuccess: () => setDraft(null) })}
                 >
-                  Save and reload
+                  Save
                 </Button>
                 <Button onClick={() => setDraft(null)} disabled={save.isPending}>
                   Discard

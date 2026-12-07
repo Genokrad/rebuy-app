@@ -279,13 +279,28 @@ The app used SQLite on a Fly volume with Litestream. To move:
 A background job inside the web process (`app/background.server.ts`) fills it:
 
 - every hour, for each connected store, one Shopify bulk query for the orders
-  changed since the store's watermark (the last 60 days on a first load —
-  the reach of the `read_orders` scope). Kept are line items added by the
-  theme's cart slider (hidden property `_source = cart_upsell`) and line
-  items carrying a bundle discount (the list is edited on the page);
+  changed since the store's watermark;
+- on a store's first run and then once a day, the same query for everything
+  of the last 60 days (the reach of the `read_orders` scope) instead: it
+  picks up what the hourly runs could miss and removes stored orders that
+  Shopify no longer has. Orders older than 60 days cannot be checked and
+  stay as last collected;
 - every six hours, exchange rates against EUR (open.er-api.com, the ECB as a
   fallback and for the last 90 days). USD figures use the rate of each
   order's day.
+
+What is stored (`UpsellOrder` and its child tables): line items added by the
+theme's cart slider (hidden property `_source = cart_upsell`) and line items
+with any discount, each discount as a row of `UpsellLineDiscount`, and the
+order's refunds (`UpsellRefund`). Which lines a report counts is decided when
+it is read: slider lines, and lines with a discount on the bundle discount
+list (edited on the page). Changing the list therefore applies at once and
+to any period, without collecting again.
+
+Net revenue of a line = (price − its discounts) × quantity left after
+refunds and order edits ÷ ordered quantity. Money refunded on an order is
+shown next to it but not subtracted: Shopify reports it per order, not per
+line, so a refund of money without items stays in the figures.
 
 Stores are called with their stored offline session. A store is marked
 disconnected, and not asked again until the app is opened in it, only when

@@ -11,21 +11,33 @@ import { parseBulkOrders } from "./parseBulkOrders";
 import type { ShopifyGateway } from "./shopifyGateway.server";
 import { ShopDisconnectedError, createShopifyGateway } from "./shopifyGateway.server";
 import type { ParsedOrder } from "./types";
-import { loadBundleDiscountNames, storeOrders } from "./upsellStore.server";
+import { removeOrdersMissingFromShopify, storeOrders } from "./upsellStore.server";
 
 const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
 
 // The read_orders scope only reaches orders of the last 60 days.
-export const FIRST_LOAD_DAYS = 60;
+export const FULL_READ_DAYS = 60;
+// Between full reads a run asks only for orders changed since the watermark.
+// That alone would miss an order deleted in Shopify, and a change the search
+// index showed later than the overlap below; the daily full read reads the
+// whole reach again and compares it with what is stored.
+const FULL_READ_INTERVAL_MS = 24 * 60 * MS_PER_MINUTE;
 // Each run re-reads this much before the watermark: Shopify's search index
 // can lag behind an order's updatedAt, and storing an order twice is a no-op.
 const WATERMARK_OVERLAP_MS = 10 * MS_PER_MINUTE;
 const STORE_BATCH_SIZE = 200;
 const RUN_RETENTION_DAYS = 30;
 
+type RunCounts = {
+  ordersFetched: number;
+  ordersStored: number;
+  // Null unless the run was a full read.
+  ordersRemoved: number | null;
+};
+
 export type CollectOutcome =
-  | { status: "ok"; ordersFetched: number; ordersStored: number }
+  | ({ status: "ok" } & RunCounts)
   | { status: "disconnected"; reason: string }
   | { status: "failed"; error: string }
   | { status: "busy" };
@@ -41,15 +53,6 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
-function searchQueryFor(syncedUntil: Date | null, now: Date): string {
-  if (!syncedUntil) {
-    const since = new Date(now.getTime() - FIRST_LOAD_DAYS * MS_PER_DAY);
-    return `created_at:>='${since.toISOString()}'`;
-  }
-  const since = new Date(syncedUntil.getTime() - WATERMARK_OVERLAP_MS);
-  return `updated_at:>='${since.toISOString()}'`;
-}
-
 function describeError(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 1000);
 }
@@ -59,55 +62,69 @@ async function collect(
   runId: string,
   gateway: ShopifyGateway,
   now: Date,
-): Promise<{ ordersFetched: number; ordersStored: number }> {
+): Promise<RunCounts> {
   await saveShopDetails(shop, await gateway.fetchShopDetails());
 
-  // Read together, before asking Shopify: a change of the list during the
-  // run clears the watermark, and the compare-and-set below then leaves it
-  // cleared so the next run loads everything with the new list.
-  const [{ upsellSyncedUntil }, names] = await Promise.all([
-    prisma.shop.findUniqueOrThrow({
-      where: { shop },
-      select: { upsellSyncedUntil: true },
-    }),
-    loadBundleDiscountNames(),
-  ]);
-  const bundleDiscountNames = new Set(names);
+  const { upsellSyncedUntil, upsellVerifiedAt } = await prisma.shop.findUniqueOrThrow({
+    where: { shop },
+    select: { upsellSyncedUntil: true, upsellVerifiedAt: true },
+  });
+  const isFullRead =
+    !upsellSyncedUntil ||
+    !upsellVerifiedAt ||
+    now.getTime() - upsellVerifiedAt.getTime() >= FULL_READ_INTERVAL_MS;
+  const since = isFullRead
+    ? new Date(now.getTime() - FULL_READ_DAYS * MS_PER_DAY)
+    : new Date(upsellSyncedUntil.getTime() - WATERMARK_OVERLAP_MS);
   await prisma.upsellSyncRun.update({
     where: { id: runId },
-    data: { changedSince: upsellSyncedUntil },
+    data: { changedSince: isFullRead ? null : upsellSyncedUntil },
   });
 
-  const lines = await gateway.fetchOrderLines(searchQueryFor(upsellSyncedUntil, now));
+  const lines = await gateway.fetchOrderLines(
+    isFullRead
+      ? `created_at:>='${since.toISOString()}'`
+      : `updated_at:>='${since.toISOString()}'`,
+  );
 
   let ordersFetched = 0;
   let ordersStored = 0;
+  const seenOrderIds: string[] = [];
   let batch: ParsedOrder[] = [];
   const flush = async () => {
     if (batch.length === 0) return;
-    const { stored } = await storeOrders(shop, batch, bundleDiscountNames);
+    const { stored } = await storeOrders(shop, batch);
     ordersFetched += batch.length;
     ordersStored += stored;
     batch = [];
   };
   for await (const order of parseBulkOrders(lines)) {
     batch.push(order);
+    if (isFullRead) seenOrderIds.push(order.id);
     if (batch.length >= STORE_BATCH_SIZE) await flush();
   }
   await flush();
 
-  // Move the watermark to when this run started, only if nobody changed it
-  // meanwhile. Everything Shopify changed before `now` has been stored.
-  await prisma.shop.updateMany({
-    where: { shop, upsellSyncedUntil },
-    data: { upsellSyncedUntil: now },
+  // Only after the whole result was read: a failed or cut download throws
+  // above and removes nothing.
+  const ordersRemoved = isFullRead
+    ? await removeOrdersMissingFromShopify(shop, since, seenOrderIds)
+    : null;
+
+  // Everything Shopify changed before this run started has been stored.
+  await prisma.shop.update({
+    where: { shop },
+    data: {
+      upsellSyncedUntil: now,
+      ...(isFullRead ? { upsellVerifiedAt: now } : {}),
+    },
   });
 
-  return { ordersFetched, ordersStored };
+  return { ordersFetched, ordersStored, ordersRemoved };
 }
 
-// Collects one store: its orders changed since the last successful run (or
-// the last FIRST_LOAD_DAYS on a first load). Never throws; the outcome is
+// Collects one store: its orders changed since the last successful run, or,
+// on the first run and then once a day, everything of the last FULL_READ_DAYS. Never throws; the outcome is
 // also written to the run journal.
 export async function collectShop(
   shop: string,
@@ -128,7 +145,7 @@ export async function collectShop(
 
   // Writes the whole outcome, error included: a run that a restarting process
   // closed as interrupted while it was still going ends with what really happened.
-  const finish = (data: { error?: string; ordersFetched?: number; ordersStored?: number }) =>
+  const finish = (data: { error?: string } & Partial<RunCounts>) =>
     prisma.upsellSyncRun.update({
       where: { id: run.id },
       data: { finishedAt: new Date(), ...data, error: data.error ?? null },

@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import prisma from "../../db.server";
 import { classifyOrder, normalizeDiscountName } from "./classifyOrder";
-import type { ParsedOrder, QualifyingOrder } from "./types";
+import type { KeptOrder, ParsedOrder } from "./types";
 
 export async function loadBundleDiscountNames(): Promise<string[]> {
   const rows = await prisma.bundleDiscountName.findMany({
@@ -12,9 +12,9 @@ export async function loadBundleDiscountNames(): Promise<string[]> {
   return rows.map((row) => row.name);
 }
 
-// Replaces the whole list. Stored statistics were selected with the old
-// list, so every store is asked to load again in the same transaction; until
-// its next run a store keeps showing what the old list selected.
+// Replaces the whole list. Reports match stored discount names against it
+// when they are read, so the change shows at once and for any period;
+// nothing is collected again.
 export async function replaceBundleDiscountNames(
   names: string[],
 ): Promise<string[]> {
@@ -29,22 +29,19 @@ export async function replaceBundleDiscountNames(
       data: normalized.map((name) => ({ name })),
       skipDuplicates: true,
     }),
-    prisma.shop.updateMany({ data: { upsellSyncedUntil: null } }),
   ]);
   return normalized;
 }
 
-async function storeQualifyingOrder(
-  shop: string,
-  order: QualifyingOrder,
-): Promise<void> {
+async function storeKeptOrder(shop: string, order: KeptOrder): Promise<void> {
+  const orderId = order.orderId;
   await prisma.$transaction(async (transaction) => {
     // Never overwrite a newer version of the order with an older one.
     const written = await transaction.$queryRaw<Array<{ orderId: string }>>`
       INSERT INTO "UpsellOrder"
         ("shop", "orderId", "name", "orderedAt", "cancelledAt", "currency", "shopifyUpdatedAt")
       VALUES
-        (${shop}, ${order.orderId}, ${order.name}, ${order.orderedAt},
+        (${shop}, ${orderId}, ${order.name}, ${order.orderedAt},
          ${order.cancelledAt}, ${order.currency}, ${order.shopifyUpdatedAt})
       ON CONFLICT ("shop", "orderId") DO UPDATE SET
         "name" = EXCLUDED."name",
@@ -57,14 +54,14 @@ async function storeQualifyingOrder(
     `;
     if (written.length === 0) return;
 
-    // The lines are a full copy of the order's qualifying lines: replace.
-    await transaction.upsellOrderLine.deleteMany({
-      where: { shop, orderId: order.orderId },
-    });
+    // Lines, their discounts and the refunds are a full copy of what the
+    // order has now: replace. Deleting a line deletes its discounts.
+    await transaction.upsellOrderLine.deleteMany({ where: { shop, orderId } });
+    await transaction.upsellRefund.deleteMany({ where: { shop, orderId } });
     await transaction.upsellOrderLine.createMany({
       data: order.lines.map((line) => ({
         shop,
-        orderId: order.orderId,
+        orderId,
         lineItemId: line.lineItemId,
         title: line.title,
         sku: line.sku,
@@ -72,39 +69,72 @@ async function storeQualifyingOrder(
         quantity: line.quantity,
         currentQuantity: line.currentQuantity,
         originalTotal: new Prisma.Decimal(line.originalTotal),
-        discountTotal: new Prisma.Decimal(line.discountTotal),
         isCartUpsell: line.isCartUpsell,
-        bundleDiscounts: line.bundleDiscounts,
-        discountNames: line.discountNames,
+      })),
+    });
+    await transaction.upsellLineDiscount.createMany({
+      data: order.lines.flatMap((line) =>
+        line.discounts.map((discount) => ({
+          shop,
+          orderId,
+          lineItemId: line.lineItemId,
+          name: discount.name,
+          amount: new Prisma.Decimal(discount.amount),
+        })),
+      ),
+    });
+    await transaction.upsellRefund.createMany({
+      data: order.refunds.map((refund) => ({
+        shop,
+        orderId,
+        refundId: refund.refundId,
+        refundedAt: refund.refundedAt,
+        totalRefunded: new Prisma.Decimal(refund.totalRefunded),
       })),
     });
   });
 }
 
-// Writes one batch of orders as Shopify reports them now. An order with
-// qualifying lines is stored (replacing what was stored); an order without
-// any is removed if a previous run stored it (its upsell line was removed or
-// the bundle discount list changed). Repeating the batch changes nothing.
+// Writes one batch of orders as Shopify reports them now. An order with a
+// line worth keeping is stored (replacing what was stored); an order without
+// any is removed if a previous run stored it. Repeating the batch changes
+// nothing.
 export async function storeOrders(
   shop: string,
   orders: ParsedOrder[],
-  bundleDiscountNames: ReadonlySet<string>,
 ): Promise<{ stored: number }> {
-  const notQualifying: string[] = [];
+  const notKept: string[] = [];
   let stored = 0;
   for (const order of orders) {
-    const qualifying = classifyOrder(order, bundleDiscountNames);
-    if (!qualifying) {
-      notQualifying.push(order.id);
+    const kept = classifyOrder(order);
+    if (!kept) {
+      notKept.push(order.id);
       continue;
     }
-    await storeQualifyingOrder(shop, qualifying);
+    await storeKeptOrder(shop, kept);
     stored += 1;
   }
-  if (notQualifying.length > 0) {
+  if (notKept.length > 0) {
     await prisma.upsellOrder.deleteMany({
-      where: { shop, orderId: { in: notQualifying } },
+      where: { shop, orderId: { in: notKept } },
     });
   }
   return { stored };
+}
+
+// The other half of a full read: stored orders placed at or after `since`
+// that Shopify did not return in a read of everything since `since` no
+// longer exist there (deleted, or out of the app's reach). Orders placed
+// before `since` are not touched: nothing was asked about them.
+export async function removeOrdersMissingFromShopify(
+  shop: string,
+  since: Date,
+  seenOrderIds: string[],
+): Promise<number> {
+  return prisma.$executeRaw`
+    DELETE FROM "UpsellOrder"
+    WHERE "shop" = ${shop}
+      AND "orderedAt" >= ${since}
+      AND "orderId" <> ALL(${seenOrderIds}::text[])
+  `;
 }

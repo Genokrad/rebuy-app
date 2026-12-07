@@ -127,4 +127,27 @@ describe("parseBulkOrders", () => {
       /required fields/,
     );
   });
+
+  it("reads the refunds listed on the order row", async () => {
+    const [order] = await parse([
+      JSON.stringify({
+        id: "gid://shopify/Order/1",
+        name: "#1",
+        createdAt: "2026-03-01T10:00:00Z",
+        updatedAt: "2026-03-02T10:00:00Z",
+        cancelledAt: null,
+        currencyCode: "EUR",
+        refunds: [
+          {
+            id: "gid://shopify/Refund/5",
+            createdAt: "2026-03-02T09:00:00Z",
+            totalRefundedSet: { shopMoney: { amount: "12.50" } },
+          },
+        ],
+      }),
+    ]);
+    expect(order.refunds).toEqual([
+      { id: "gid://shopify/Refund/5", createdAt: "2026-03-02T09:00:00Z", totalRefunded: 12.5 },
+    ]);
+  });
 });

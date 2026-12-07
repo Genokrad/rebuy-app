@@ -61,6 +61,9 @@ export type ReportOrder = {
   revenue: number;
   // Null when there is no exchange rate for the order's currency and day.
   revenueUsd: number | null;
+  // Money refunded on the whole order (any item, shipping, adjustments), in
+  // shop currency. Shown, not subtracted: Shopify gives no per-line split.
+  refundedTotal: number;
   hasSlider: boolean;
   bundleDiscounts: string[];
   lines: ReportLine[];
@@ -75,21 +78,34 @@ export type OrdersPage = {
 
 // THE definition of a line's net revenue, in shop currency: price minus every
 // discount, for the quantity that was not refunded or removed. Every report
-// figure is a sum of this expression.
+// figure is a sum of this expression. `d` is lineDiscountsSql.
 const NET_REVENUE_SQL = Prisma.sql`COALESCE(
-  (l."originalTotal" - l."discountTotal") * l."currentQuantity" / NULLIF(l."quantity", 0),
+  (l."originalTotal" - d."discountTotal") * l."currentQuantity" / NULLIF(l."quantity", 0),
   0
 )`;
 
-function kindSql(kind: ReportKind): Prisma.Sql {
-  if (kind === "slider") return Prisma.sql`l."isCartUpsell"`;
-  if (kind === "bundle") return Prisma.sql`cardinality(l."bundleDiscounts") > 0`;
-  return Prisma.sql`TRUE`;
+// THE definition of a bundle line: it carries a discount whose name is on
+// the bundle discount list now (narrowed to the asked names, if any). One
+// row per line: the sum of its discounts, their names, and those of them
+// that are bundle discounts.
+function lineDiscountsSql(filter: ReportFilter): Prisma.Sql {
+  const asked = filter.onlyBundleDiscounts
+    ? Prisma.sql`AND ld."name" = ANY(${filter.onlyBundleDiscounts}::text[])`
+    : Prisma.empty;
+  return Prisma.sql`
+    SELECT COALESCE(sum(ld."amount"), 0) AS "discountTotal",
+           COALESCE(array_agg(ld."name" ORDER BY ld."name") FILTER (WHERE ld."name" <> ''), '{}'::text[]) AS "discountNames",
+           COALESCE(array_agg(ld."name" ORDER BY ld."name") FILTER (WHERE b."name" IS NOT NULL ${asked}), '{}'::text[]) AS "bundleDiscounts"
+    FROM "UpsellLineDiscount" ld
+    LEFT JOIN "BundleDiscountName" b ON b."name" = ld."name"
+    WHERE ld."shop" = l."shop" AND ld."orderId" = l."orderId" AND ld."lineItemId" = l."lineItemId"`;
 }
 
-function bundleSubsetSql(filter: ReportFilter): Prisma.Sql {
-  if (!filter.onlyBundleDiscounts) return Prisma.sql`TRUE`;
-  return Prisma.sql`(l."isCartUpsell" OR l."bundleDiscounts" && ${filter.onlyBundleDiscounts}::text[])`;
+function kindSql(kind: ReportKind): Prisma.Sql {
+  if (kind === "slider") return Prisma.sql`l."isCartUpsell"`;
+  if (kind === "bundle") return Prisma.sql`cardinality(d."bundleDiscounts") > 0`;
+  // Stored lines are a superset (every discounted line): count only these.
+  return Prisma.sql`(l."isCartUpsell" OR cardinality(d."bundleDiscounts") > 0)`;
 }
 
 // Orders of the filter, each with the factor that turns its amounts into USD
@@ -117,10 +133,12 @@ function selectedSql(filter: ReportFilter, shop: string | null): Prisma.Sql {
         AND (${shop}::text IS NULL OR o."shop" = ${shop})
     ),
     selected_lines AS (
-      SELECT l.*, ${NET_REVENUE_SQL} AS "net", so."usdFactor"
+      SELECT l.*, d."discountTotal", d."discountNames", d."bundleDiscounts",
+             ${NET_REVENUE_SQL} AS "net", so."usdFactor"
       FROM "UpsellOrderLine" l
       JOIN selected_orders so ON so."shop" = l."shop" AND so."orderId" = l."orderId"
-      WHERE ${kindSql(filter.kind)} AND ${bundleSubsetSql(filter)}
+      CROSS JOIN LATERAL (${lineDiscountsSql(filter)}) d
+      WHERE ${kindSql(filter.kind)}
     )`;
 }
 
@@ -185,6 +203,7 @@ type OrderRow = {
   currency: string;
   revenue: Prisma.Decimal;
   revenueUsd: Prisma.Decimal | null;
+  refundedTotal: Prisma.Decimal;
   hasSlider: boolean;
   lines: Array<Omit<ReportLine, "originalTotal" | "discountTotal" | "netRevenue"> & {
     originalTotal: number;
@@ -214,6 +233,8 @@ export async function loadOrdersPage(
     SELECT so."orderId", so."name", so."orderedAt", so."cancelledAt", so."currency",
       round(sum(sl."net"), 2) AS "revenue",
       round(sum(sl."net") * so."usdFactor", 2) AS "revenueUsd",
+      (SELECT COALESCE(sum(r."totalRefunded"), 0) FROM "UpsellRefund" r
+        WHERE r."shop" = so."shop" AND r."orderId" = so."orderId") AS "refundedTotal",
       bool_or(sl."isCartUpsell") AS "hasSlider",
       json_agg(json_build_object(
         'lineItemId', sl."lineItemId",
@@ -232,7 +253,7 @@ export async function loadOrdersPage(
       count(*) OVER () AS "total"
     FROM selected_orders so
     JOIN selected_lines sl ON sl."shop" = so."shop" AND sl."orderId" = so."orderId"
-    GROUP BY so."orderId", so."name", so."orderedAt", so."cancelledAt", so."currency", so."usdFactor"
+    GROUP BY so."shop", so."orderId", so."name", so."orderedAt", so."cancelledAt", so."currency", so."usdFactor"
     ORDER BY ${sortColumn} ${direction}, so."orderId" ${direction}
     LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
   `);
@@ -249,6 +270,7 @@ export async function loadOrdersPage(
       currency: row.currency,
       revenue: row.revenue.toNumber(),
       revenueUsd: row.revenueUsd === null ? null : row.revenueUsd.toNumber(),
+      refundedTotal: row.refundedTotal.toNumber(),
       hasSlider: row.hasSlider,
       bundleDiscounts: Array.from(
         new Set(row.lines.flatMap((line) => line.bundleDiscounts)),

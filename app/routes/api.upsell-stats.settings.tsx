@@ -1,6 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 
-import { runUpsellSweep } from "../modules/upsell-stats/collector.server";
 import { buildSettings } from "../modules/upsell-stats/reportViews.server";
 import { replaceBundleDiscountNames } from "../modules/upsell-stats/upsellStore.server";
 import { authenticate } from "../shopify.server";
@@ -15,7 +14,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
 }
 
 // PUT /api/upsell-stats/settings { bundleDiscountNames: string[] }
-// Replaces the list and makes every store load its orders again.
+// Replaces the list. Reports apply it when they are read: nothing is
+// collected again.
 export async function action({ request }: ActionFunctionArgs) {
   await authenticate.admin(request);
   if (request.method !== "PUT") {
@@ -36,9 +36,5 @@ export async function action({ request }: ActionFunctionArgs) {
     );
   }
   const saved = await replaceBundleDiscountNames(names as string[]);
-  // Not awaited: the reload takes minutes; pages show its progress.
-  void runUpsellSweep().catch((error: unknown) => {
-    console.error("[upsell-stats] sweep after a settings change crashed", error);
-  });
   return Response.json({ bundleDiscountNames: saved });
 }

@@ -7,17 +7,16 @@ import {
 } from "../app/modules/upsell-stats/collector.server";
 import type { ShopifyGateway } from "../app/modules/upsell-stats/shopifyGateway.server";
 import { ShopDisconnectedError } from "../app/modules/upsell-stats/shopifyGateway.server";
-import { replaceBundleDiscountNames } from "../app/modules/upsell-stats/upsellStore.server";
 import { hasTestDatabase, prisma, resetStatistics } from "./database";
 
 const SHOP = "one.myshopify.com";
 const NOW = new Date("2026-03-10T12:00:00.000Z");
 
-const orderRow = (id: number, updatedAt = "2026-03-09T08:00:00Z") =>
+const orderRow = (id: number, updatedAt = "2026-03-09T08:00:00Z", createdAt = "2026-03-01T10:00:00Z") =>
   JSON.stringify({
     id: `gid://shopify/Order/${id}`,
     name: `#${id}`,
-    createdAt: "2026-03-01T10:00:00Z",
+    createdAt,
     updatedAt,
     cancelledAt: null,
     currencyCode: "EUR",
@@ -78,7 +77,7 @@ describe.skipIf(!hasTestDatabase)("collectShop", () => {
     });
     const outcome = await collectShop(SHOP, factory, NOW);
 
-    expect(outcome).toEqual({ status: "ok", ordersFetched: 2, ordersStored: 1 });
+    expect(outcome).toEqual({ status: "ok", ordersFetched: 2, ordersStored: 1, ordersRemoved: 0 });
     expect(queries).toEqual(["created_at:>='2026-01-09T12:00:00.000Z'"]);
     const shop = await shopRow();
     expect(shop).toMatchObject({
@@ -87,6 +86,7 @@ describe.skipIf(!hasTestDatabase)("collectShop", () => {
       ianaTimezone: "Europe/Berlin",
     });
     expect(shop.upsellSyncedUntil).toEqual(NOW);
+    expect(shop.upsellVerifiedAt).toEqual(NOW);
     const run = await lastRun();
     expect(run).toMatchObject({ error: null, ordersFetched: 2, ordersStored: 1, changedSince: null });
     expect(run.finishedAt).not.toBeNull();
@@ -95,13 +95,20 @@ describe.skipIf(!hasTestDatabase)("collectShop", () => {
   it("asks only for orders changed since the watermark, with an overlap", async () => {
     await prisma.shop.update({
       where: { shop: SHOP },
-      data: { upsellSyncedUntil: new Date("2026-03-10T11:00:00.000Z") },
+      data: {
+        upsellSyncedUntil: new Date("2026-03-10T11:00:00.000Z"),
+        upsellVerifiedAt: new Date("2026-03-10T03:00:00.000Z"),
+      },
     });
     const { factory, queries } = fakeGateway();
-    await collectShop(SHOP, factory, NOW);
+    const outcome = await collectShop(SHOP, factory, NOW);
 
+    expect(outcome).toMatchObject({ status: "ok", ordersRemoved: null });
     expect(queries).toEqual(["updated_at:>='2026-03-10T10:50:00.000Z'"]);
-    expect((await shopRow()).upsellSyncedUntil).toEqual(NOW);
+    const shop = await shopRow();
+    expect(shop.upsellSyncedUntil).toEqual(NOW);
+    // An incremental run proves nothing about the whole reach.
+    expect(shop.upsellVerifiedAt).toEqual(new Date("2026-03-10T03:00:00.000Z"));
     expect((await lastRun()).changedSince).toEqual(new Date("2026-03-10T11:00:00.000Z"));
   });
 
@@ -138,20 +145,41 @@ describe.skipIf(!hasTestDatabase)("collectShop", () => {
     expect(shop.disconnectReason).toBe("Shopify refused the access token");
   });
 
-  it("keeps the watermark cleared when the discount list changes during a run", async () => {
-    await prisma.shop.update({
-      where: { shop: SHOP },
-      data: { upsellSyncedUntil: new Date("2026-03-10T11:00:00.000Z") },
-    });
-    const { factory } = fakeGateway({
-      onFetch: async () => {
-        await replaceBundleDiscountNames(["NEWDUO"]);
-      },
-    });
-    const outcome = await collectShop(SHOP, factory, NOW);
+  it("reads everything again a day after the last full read and drops what Shopify no longer has", async () => {
+    // Order 1 is deleted in Shopify later; order 2 stays; order 3 is older
+    // than the reach of the full read and cannot be checked.
+    await collectShop(
+      SHOP,
+      fakeGateway({
+        lines: [
+          orderRow(1), lineRow(1, 11),
+          orderRow(2), lineRow(2, 21),
+          orderRow(3, "2026-03-09T08:00:00Z", "2026-01-09T13:00:00Z"), lineRow(3, 31),
+        ],
+      }).factory,
+      NOW,
+    );
+    const nextDay = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+    const { factory, queries } = fakeGateway({ lines: [orderRow(2), lineRow(2, 21)] });
+    const outcome = await collectShop(SHOP, factory, nextDay);
 
-    expect(outcome.status).toBe("ok");
-    expect((await shopRow()).upsellSyncedUntil).toBeNull();
+    expect(outcome).toEqual({ status: "ok", ordersFetched: 1, ordersStored: 1, ordersRemoved: 1 });
+    expect(queries).toEqual(["created_at:>='2026-01-10T12:00:00.000Z'"]);
+    const left = await prisma.upsellOrder.findMany({ orderBy: { orderId: "asc" } });
+    expect(left.map((row) => row.name)).toEqual(["#2", "#3"]);
+    expect((await shopRow()).upsellVerifiedAt).toEqual(nextDay);
+    expect(await lastRun()).toMatchObject({ changedSince: null, ordersRemoved: 1 });
+  });
+
+  it("removes nothing when a full read fails halfway", async () => {
+    await collectShop(SHOP, fakeGateway({ lines: [orderRow(1), lineRow(1, 11)] }).factory, NOW);
+    const nextDay = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+    const { factory } = fakeGateway({ lines: [orderRow(2), '{"id": "gid://sho'] });
+    const outcome = await collectShop(SHOP, factory, nextDay);
+
+    expect(outcome.status).toBe("failed");
+    expect(await prisma.upsellOrder.count()).toBe(1);
+    expect((await shopRow()).upsellVerifiedAt).toEqual(NOW);
   });
 
   it("refuses a second run of the same store while one is going", async () => {
