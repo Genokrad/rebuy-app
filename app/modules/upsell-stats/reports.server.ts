@@ -38,6 +38,7 @@ export type ReportLine = {
   lineItemId: string;
   title: string;
   sku: string | null;
+  variantId: string | null;
   quantity: number;
   currentQuantity: number;
   originalTotal: number;
@@ -210,6 +211,7 @@ export async function loadOrdersPage(
         'lineItemId', sl."lineItemId",
         'title', sl."title",
         'sku', sl."sku",
+        'variantId', sl."variantId",
         'quantity', sl."quantity",
         'currentQuantity', sl."currentQuantity",
         'originalTotal', sl."originalTotal",
