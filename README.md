@@ -223,3 +223,124 @@ Shopify:
 Internationalization:
 
 - [Internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
+
+## Database (Postgres)
+
+The app uses Postgres through Prisma (`DATABASE_URL`). Schema changes are
+plain SQL migrations in `prisma/migrations`, applied by
+`npx prisma migrate deploy` — on Fly as the release command before each
+deploy (`fly.toml`).
+
+Local setup:
+
+```sh
+createdb rebuy_dev && createdb rebuy_test
+# .env (not committed)
+DATABASE_URL="postgresql://<user>@localhost:5432/rebuy_dev"
+TEST_DATABASE_URL="postgresql://<user>@localhost:5432/rebuy_test"
+npx prisma migrate deploy
+```
+
+New migration: edit `prisma/schema.prisma`, then
+
+```sh
+npx prisma migrate diff --from-migrations prisma/migrations \
+  --to-schema-datamodel prisma/schema.prisma \
+  --shadow-database-url postgresql://<user>@localhost:5432/rebuy_shadow \
+  --script > prisma/migrations/<timestamp>_<name>/migration.sql
+```
+
+and add by hand what Prisma cannot express (CHECK constraints, data
+backfills). Do not use `prisma migrate dev` / `db push` on shared databases.
+
+### Moving production from SQLite (one time)
+
+The app used SQLite on a Fly volume with Litestream. To move:
+
+1. Create a Fly Postgres and attach it to the app (sets the `DATABASE_URL`
+   secret). The running release ignores it.
+2. Copy the SQLite file from the machine: `fly ssh sftp get /data/dev.sqlite`.
+3. Create the schema and copy the data from a workstation (Node >= 22.5),
+   with the database reachable through `fly proxy`:
+   ```sh
+   DATABASE_URL=postgresql://… npx prisma migrate deploy
+   SQLITE_PATH=./dev.sqlite DATABASE_URL=postgresql://… node scripts/sqlite-to-postgres.mjs
+   ```
+   The script prints row counts per table and can be run again (existing
+   rows are skipped).
+4. Deploy this version. Anything written to SQLite between step 2 and the
+   deploy (a new install, a widget edit) is not carried over; repeat steps
+   2–3 after the deploy if needed — the volume stays mounted for that.
+5. When everything is confirmed, remove `[[mounts]]` from `fly.toml`.
+
+## Cart sales statistics
+
+`Upsell Analytics` and `Upsell Analytics: all stores` read only the database.
+A background job inside the web process (`app/background.server.ts`) fills it:
+
+- every hour, for each connected store, one Shopify bulk query for the orders
+  changed since the store's watermark;
+- on a store's first run and then once a day, the same query for everything
+  of the last 60 days (the reach of the `read_orders` scope) instead: it
+  picks up what the hourly runs could miss and removes stored orders that
+  Shopify no longer has. Orders older than 60 days cannot be checked and
+  stay as last collected;
+- every six hours, exchange rates against EUR (open.er-api.com, the ECB as a
+  fallback and for the last 90 days). USD figures use the rate of each
+  order's day.
+
+What is stored (`UpsellOrder` and its child tables): line items added by the
+theme's cart slider (hidden property `_source = cart_upsell`) and line items
+with any discount, each discount as a row of `UpsellLineDiscount`, and the
+order's refunds (`UpsellRefund`). Shopify ids are stored as the number at
+the end of the gid and leave the database in gid form again. Which lines a report counts is decided when
+it is read: slider lines, and lines with a discount on the bundle discount
+list (edited on the page). Changing the list therefore applies at once and
+to any period, without collecting again.
+
+Net revenue of a line = (price − its discounts) × quantity left after
+refunds and order edits ÷ ordered quantity, less the line's share of money
+refunded without returning items. That money is Shopify's refund discrepancy
+of the order (when negative); it is split over the order's items by value, so
+an item worth 20 % of the order carries 20 % of it. The total refunded on an
+order is also shown next to it, for reference.
+
+Stores are called with their stored offline session. A store is marked
+disconnected, and not asked again until the app is opened in it, only when
+the refusal will not go away by itself: no offline session, a refused token
+(401), an unknown store (404) or access to orders denied. Every other failure
+(network, 5xx, throttling, a frozen store, our own database) is retried by
+the next hourly run. The database allows one open run per store.
+
+Environment:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BACKGROUND_JOBS` | on | `off` runs no background jobs in this process |
+| `UPSELL_SYNC_INTERVAL_MINUTES` | `60` | How often cart sales are collected |
+| `UPSELL_STATS_ADMIN_SHOPS` | empty | Empty: every store with the app sees every store's statistics, may update any store and edit the bundle discount list (the app is installed only in our own stores). Set to comma-separated `*.myshopify.com` domains to keep that access for those stores only; every other store then sees and updates only itself |
+
+The app must run on a single machine that never stops (`fly.toml`): jobs do
+not run on a stopped machine, and a second machine would start competing
+bulk queries.
+
+Code: `app/modules/upsell-stats` (collector, reports, pages' queries and
+components), `app/modules/fx-rates`, `app/modules/shops`. API:
+`/api/upsell-stats/{summary,orders,settings,sync}`.
+
+## Error log (temporary)
+
+While the move to Postgres and the background collector are new, every error
+the app notices is written to the `ErrorLog` table with its stack and context
+and shown on the `Error log` page: errors of any route (loader, action,
+render), of the collector and other background jobs, of the exchange rate
+refresh, uncaught errors of the process, and errors in the browser of the
+admin pages. Rows are kept 30 days. Remove the table, `app/modules/error-log`
+and the places marked `TEMPORARY (see model ErrorLog)` once the app has run
+clean.
+
+## Tests
+
+`npm test`. Tests named `*.db.test.ts` run against the Postgres in
+`TEST_DATABASE_URL` (the name must end with `_test`; tables are truncated)
+and are skipped without it.

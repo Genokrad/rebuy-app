@@ -9,8 +9,8 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Session {
@@ -32,28 +32,28 @@ model Session {
 }
 
 model Widget {
-  id          String         @id @default(cuid())
-  name        String
-  type        String         // "products-page", "cart", "checkout"
-  shop        String         // shop domain
-  products    String?        // JSON string with product relationships (deprecated, kept for migration)
-  settings    String?        // JSON string with widget settings (discounts, slideCount, etc.)
+  id             String          @id @default(cuid())
+  name           String
+  type           String // "products-page", "cart", "checkout"
+  shop           String // shop domain
+  products       String? // JSON string with product relationships (deprecated, kept for migration)
+  settings       String? // JSON string with widget settings (discounts, slideCount, etc.)
   widgetProducts WidgetProduct[]
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([shop])
 }
 
 model WidgetProduct {
-  id              String              @id @default(cuid())
+  id              String               @id @default(cuid())
   widgetId        String
-  parentProductId String              // Shopify product ID
-  order           Int?                // порядок отображения
-  widget          Widget              @relation(fields: [widgetId], references: [id], onDelete: Cascade)
+  parentProductId String // Shopify product ID
+  order           Int? // порядок отображения
+  widget          Widget               @relation(fields: [widgetId], references: [id], onDelete: Cascade)
   childProducts   WidgetChildProduct[]
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   @@index([widgetId])
   @@index([parentProductId])
@@ -63,7 +63,7 @@ model WidgetChildProduct {
   id              String        @id @default(cuid())
   widgetProductId String
   childProductId  String
-  order           Int?          // порядок отображения в виджете
+  order           Int? // порядок отображения в виджете
   widgetProduct   WidgetProduct @relation(fields: [widgetProductId], references: [id], onDelete: Cascade)
   childProduct    ChildProduct  @relation(fields: [childProductId], references: [id], onDelete: Cascade)
 
@@ -73,56 +73,56 @@ model WidgetChildProduct {
 }
 
 model ChildProduct {
-  id            String              @id @default(cuid())
-  variantId     String              // Shopify variant ID (уникальный)
-  productId     String              // Shopify product ID
+  id             String               @id @default(cuid())
+  variantId      String // Shopify variant ID (уникальный)
+  productId      String // Shopify product ID
   variantDetails VariantDetails?
-  widgetLinks   WidgetChildProduct[]
+  widgetLinks    WidgetChildProduct[]
 
   @@unique([variantId])
   @@index([productId])
 }
 
 model VariantDetails {
-  id              String          @id @default(cuid())
-  childProductId  String          @unique
-  childProduct    ChildProduct    @relation(fields: [childProductId], references: [id], onDelete: Cascade)
+  id                String           @id @default(cuid())
+  childProductId    String           @unique
+  childProduct      ChildProduct     @relation(fields: [childProductId], references: [id], onDelete: Cascade)
   inventoryQuantity Int
-  availableForSale Boolean
-  inventoryPolicy  String
-  variantId        String
-  title            String
-  price            String
-  compareAtPrice   String?
-  imageUrl         String?
-  productId        String
-  productTitle     String
-  productHandle    String?        // Handle продукта для создания ссылок на товар
-  selectedOptions  Json?           // Массив selectedOptions как есть: [{ name: 'Color', value: 'green' }]
-  inventoryLevels  InventoryLevel[]
-  marketPrices     MarketPrice[]
-  updatedAt        DateTime       @updatedAt
+  availableForSale  Boolean
+  inventoryPolicy   String
+  variantId         String
+  title             String
+  price             String
+  compareAtPrice    String?
+  imageUrl          String?
+  productId         String
+  productTitle      String
+  productHandle     String? // Handle продукта для создания ссылок на товар
+  selectedOptions   Json? // Массив selectedOptions как есть: [{ name: 'Color', value: 'green' }]
+  inventoryLevels   InventoryLevel[]
+  marketPrices      MarketPrice[]
+  updatedAt         DateTime         @updatedAt
 
   @@index([variantId])
   @@index([childProductId])
 }
 
 model InventoryLevel {
-  id              String        @id @default(cuid())
+  id               String         @id @default(cuid())
   variantDetailsId String
-  variantDetails  VariantDetails @relation(fields: [variantDetailsId], references: [id], onDelete: Cascade)
-  locationId      String
-  locationName    String
-  countryCode     String
-  quantity        Int
-  shipsInventory  Boolean
-  price           String
-  compareAtPrice  String?
-  currencyCode    String
-  marketId        String?
-  marketName      String?
-  locale          String?
-  updatedAt       DateTime      @updatedAt
+  variantDetails   VariantDetails @relation(fields: [variantDetailsId], references: [id], onDelete: Cascade)
+  locationId       String
+  locationName     String
+  countryCode      String
+  quantity         Int
+  shipsInventory   Boolean
+  price            String
+  compareAtPrice   String?
+  currencyCode     String
+  marketId         String?
+  marketName       String?
+  locale           String?
+  updatedAt        DateTime       @updatedAt
 
   @@unique([variantDetailsId, locationId])
   @@index([countryCode])
@@ -131,17 +131,17 @@ model InventoryLevel {
 }
 
 model MarketPrice {
-  id              String        @id @default(cuid())
+  id               String         @id @default(cuid())
   variantDetailsId String
-  variantDetails  VariantDetails @relation(fields: [variantDetailsId], references: [id], onDelete: Cascade)
-  marketId        String
-  marketName      String
-  countryCode     String
-  price           String
-  compareAtPrice  String?
-  currencyCode    String
-  warehouses      String?       // JSON array of location IDs for allowed warehouses, e.g. ["gid://shopify/Location/...", "..."]
-  updatedAt       DateTime      @updatedAt
+  variantDetails   VariantDetails @relation(fields: [variantDetailsId], references: [id], onDelete: Cascade)
+  marketId         String
+  marketName       String
+  countryCode      String
+  price            String
+  compareAtPrice   String?
+  currencyCode     String
+  warehouses       String? // JSON array of location IDs for allowed warehouses, e.g. ["gid://shopify/Location/...", "..."]
+  updatedAt        DateTime       @updatedAt
 
   @@unique([variantDetailsId, marketId])
   @@index([marketId])
@@ -150,23 +150,23 @@ model MarketPrice {
 }
 
 model ShopOrderMetric {
-  id                 String              @id @default(cuid())
-  shop               String
-  orderId            String
-  orderName          String?
-  currency           String?
-  totalPrice         String?
-  subtotalPrice      String?
-  totalDiscounts     String?
-  totalTax           String?
-  pluginInvolved     Boolean             @default(false)
-  pluginRevenue      String?
+  id                  String              @id @default(cuid())
+  shop                String
+  orderId             String
+  orderName           String?
+  currency            String?
+  totalPrice          String?
+  subtotalPrice       String?
+  totalDiscounts      String?
+  totalTax            String?
+  pluginInvolved      Boolean             @default(false)
+  pluginRevenue       String?
   pluginDiscountTotal String?
-  orderCreatedAt     DateTime?
-  rawPayload         Json?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  lineItems          ShopOrderLineItem[]
+  orderCreatedAt      DateTime?
+  rawPayload          Json?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  lineItems           ShopOrderLineItem[]
 
   @@unique([shop, orderId])
   @@index([shop])
@@ -175,24 +175,24 @@ model ShopOrderMetric {
 }
 
 model ShopOrderLineItem {
-  id                 String           @id @default(cuid())
-  orderMetricId      String
-  order              ShopOrderMetric  @relation(fields: [orderMetricId], references: [id], onDelete: Cascade)
-  lineItemId         String
-  productId          String?
-  variantId          String?
-  title              String?
-  variantTitle       String?
-  quantity           Int
-  price              String?
-  linePrice          String?
-  discountedPrice    String?
+  id                  String          @id @default(cuid())
+  orderMetricId       String
+  order               ShopOrderMetric @relation(fields: [orderMetricId], references: [id], onDelete: Cascade)
+  lineItemId          String
+  productId           String?
+  variantId           String?
+  title               String?
+  variantTitle        String?
+  quantity            Int
+  price               String?
+  linePrice           String?
+  discountedPrice     String?
   discountAllocations Json?
-  properties         Json?
-  widgetId           String?
-  widgetType         String?
-  sellenceDiscount   Boolean          @default(false)
-  createdAt          DateTime         @default(now())
+  properties          Json?
+  widgetId            String?
+  widgetType          String?
+  sellenceDiscount    Boolean         @default(false)
+  createdAt           DateTime        @default(now())
 
   @@index([orderMetricId])
   @@index([sellenceDiscount])
@@ -211,15 +211,206 @@ model WidgetClickEvent {
 }
 
 model MarketWarehouse {
-  id          String   @id @default(cuid())
-  shop        String   // shop domain
-  marketId    String   // Shopify Market ID
-  marketName  String?  // Название маркета для удобства
-  warehouses  String   // JSON array of location IDs, e.g. ["gid://shopify/Location/...", "..."]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(cuid())
+  shop       String // shop domain
+  marketId   String // Shopify Market ID
+  marketName String? // Название маркета для удобства
+  warehouses String // JSON array of location IDs, e.g. ["gid://shopify/Location/...", "..."]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   @@unique([shop, marketId])
   @@index([shop])
   @@index([marketId])
+}
+
+// Registry of installed stores: the tenant every background job iterates.
+// A row appears on the first admin visit or from an existing offline session
+// (app/modules/shops) and is never deleted, so collected statistics keep
+// their owner after an uninstall.
+model Shop {
+  shop              String    @id // <name>.myshopify.com
+  // Display / conversion cache of what Shopify says (refreshed by each
+  // collector run); null until the first run.
+  name              String?
+  currency          String?   @db.VarChar(3)
+  ianaTimezone      String?
+  installedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  // Set when the app is uninstalled or Shopify refuses the offline token;
+  // cleared by the next admin visit. Background jobs skip such stores.
+  disconnectedAt    DateTime? @db.Timestamptz(3)
+  disconnectReason  String?
+  // Collector watermark: every order Shopify changed before this moment has
+  // been collected. Null = the first full read has not finished.
+  upsellSyncedUntil DateTime? @db.Timestamptz(3)
+  // Start of the last finished full read (the reach of read_orders, read
+  // whole and compared with what is stored). The collector repeats it daily.
+  upsellVerifiedAt  DateTime? @db.Timestamptz(3)
+
+  upsellOrders   UpsellOrder[]
+  upsellSyncRuns UpsellSyncRun[]
+}
+
+// Cart sales statistics (app/modules/upsell-stats). Source of truth is
+// Shopify; these rows are a copy written only by the background collector
+// and fully rewritten per order on every change, so a repeated run is a
+// no-op. Kept: orders with at least one line that the cart slider added or
+// that carries any discount. Which of those lines a report counts is decided
+// when the report is read (reports.server.ts), so nothing stored depends on
+// the bundle discount list.
+model UpsellOrder {
+  shop              String
+  // The number of gid://shopify/Order/… (shopifyIds.ts); likewise the
+  // other Shopify ids of these tables.
+  orderId           BigInt
+  name              String
+  // When the order was placed (Shopify), not when we collected it.
+  orderedAt         DateTime  @db.Timestamptz(3)
+  cancelledAt       DateTime? @db.Timestamptz(3)
+  // Shop currency: the currency of every amount on the order's rows.
+  currency          String    @db.VarChar(3)
+  // Shopify's own version of the order; a run never overwrites a newer one.
+  shopifyUpdatedAt  DateTime  @db.Timestamptz(3)
+  // Net value of ALL the order's line items (also those not stored), by the
+  // same formula as a line's net revenue: price minus discounts, for the
+  // quantity left. Computed by the collector while it still sees every line.
+  itemsNetTotal     Decimal   @db.Decimal(18, 2)
+  // Shopify refundDiscrepancySet: suggested minus actual refund amount over
+  // all refunds of the order. Negative = the customer was refunded more than
+  // the returned items and shipping were worth (a refund of money alone).
+  refundDiscrepancy Decimal   @db.Decimal(18, 2)
+
+  shopRef Shop              @relation(fields: [shop], references: [shop])
+  lines   UpsellOrderLine[]
+  refunds UpsellRefund[]
+
+  @@id([shop, orderId])
+  // Reports: one store, a range of days.
+  @@index([shop, orderedAt])
+}
+
+// One line item the cart slider added (_source = cart_upsell) and / or with
+// at least one discount (the writer keeps no other line). Its discounts are
+// rows of UpsellLineDiscount; net revenue is computed at read time.
+model UpsellOrderLine {
+  shop            String
+  orderId         BigInt
+  lineItemId      BigInt
+  // As on the order (a snapshot: the product may be renamed later).
+  title           String
+  sku             String?
+  variantId       BigInt?
+  quantity        Int
+  // Quantity left after refunds and order edits (Shopify currentQuantity).
+  currentQuantity Int
+  // Price before discounts for the ordered quantity, in shop currency.
+  originalTotal   Decimal @db.Decimal(18, 2)
+  isCartUpsell    Boolean
+
+  order     UpsellOrder          @relation(fields: [shop, orderId], references: [shop, orderId], onDelete: Cascade)
+  discounts UpsellLineDiscount[]
+
+  @@id([shop, orderId, lineItemId])
+}
+
+// What one discount took off one line, for the ordered quantity, in shop
+// currency. Order-level discounts are spread over the lines by Shopify and
+// appear here too.
+model UpsellLineDiscount {
+  shop       String
+  orderId    BigInt
+  lineItemId BigInt
+  // Discount code or title in the one spelling used for matching (trimmed,
+  // upper case); '' for a discount Shopify gives no name for. Allocations of
+  // the same name on a line are summed.
+  name       String
+  amount     Decimal @db.Decimal(18, 2)
+
+  line UpsellOrderLine @relation(fields: [shop, orderId, lineItemId], references: [shop, orderId, lineItemId], onDelete: Cascade)
+
+  @@id([shop, orderId, lineItemId, name])
+}
+
+// A refund on a stored order, as Shopify reports it: money returned for the
+// whole order (any of its items, shipping, adjustments), in shop currency.
+// Reports show it next to the order. It is not what they subtract: refunded
+// items leave net revenue through UpsellOrderLine.currentQuantity, money
+// refunded beyond that through UpsellOrder.refundDiscrepancy.
+model UpsellRefund {
+  shop          String
+  orderId       BigInt
+  refundId      BigInt
+  refundedAt    DateTime @db.Timestamptz(3)
+  totalRefunded Decimal  @db.Decimal(18, 2)
+
+  order UpsellOrder @relation(fields: [shop, orderId], references: [shop, orderId], onDelete: Cascade)
+
+  @@id([shop, orderId, refundId])
+}
+
+// Journal of collector runs: what the admin shows as "last updated" and where
+// a failed run leaves its error. Old rows are pruned by the collector.
+model UpsellSyncRun {
+  id            String    @id @default(cuid())
+  shop          String
+  startedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  finishedAt    DateTime? @db.Timestamptz(3)
+  error         String?
+  // Lower bound of changes the run asked Shopify for; null for a full read.
+  changedSince  DateTime? @db.Timestamptz(3)
+  ordersFetched Int?
+  ordersStored  Int?
+  // Full reads only: stored orders Shopify no longer has, removed.
+  ordersRemoved Int?
+
+  shopRef Shop @relation(fields: [shop], references: [shop])
+  // Also, in SQL only (migration 20261207160000): a partial unique index
+  // "UpsellSyncRun_one_open_per_shop" on (shop) WHERE finishedAt IS NULL.
+
+  // Latest run of a store.
+  @@index([shop, startedAt])
+}
+
+// Discount names (codes or automatic discount titles) that mark a bundle,
+// upper case. App-wide. Reports match UpsellLineDiscount.name against it at
+// read time, so a change shows at once, for any period.
+model BundleDiscountName {
+  name      String   @id
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+// Daily exchange rates against one base (EUR), app-wide. A day's rows are
+// written once and never changed, so a converted report of past days stays
+// stable. Conversion X → Y on a day = amount × rate[Y] / rate[X], using the
+// latest day on or before it (app/modules/fx-rates).
+model FxRate {
+  day       DateTime @db.Date
+  currency  String   @db.VarChar(3)
+  // Units of `currency` for one EUR; EUR itself is stored with rate 1.
+  rate      Decimal  @db.Decimal(20, 8)
+  provider  String
+  fetchedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([currency, day])
+}
+
+// TEMPORARY safety net for the first weeks on Postgres and the background
+// collector: every error the app notices is written here with everything
+// known about it (app/modules/error-log). Read on the "Error log" page.
+// To be removed, with its writers, once the app has run clean.
+model ErrorLog {
+  id         String   @id @default(cuid())
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+  // Where it was noticed: collector, background, fx-rates, route, process,
+  // client:<what>.
+  source     String
+  // The store it concerns, when known. Not a foreign key: an error can
+  // name a store that is not registered.
+  shop       String?
+  message    String
+  stack      String?
+  // Whatever else was known at that point (run id, request path, …).
+  context    Json?
+
+  @@index([occurredAt])
 }

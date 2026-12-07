@@ -7,6 +7,30 @@ import {
 } from "@remix-run/node";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { startBackgroundJobs } from "./background.server";
+import { installProcessErrorLogging, logError } from "./modules/error-log/errorLog.server";
+
+startBackgroundJobs();
+installProcessErrorLogging();
+
+// TEMPORARY (see model ErrorLog). Remix calls this for every error thrown by
+// a loader, an action or a render on the server — of every route, old and
+// new. The console line is what Remix prints by default. Only the path is
+// kept of the URL: the query of an embedded admin request carries tokens.
+export function handleError(error: unknown, { request }: { request: Request }): void {
+  if (request.signal.aborted) return;
+  console.error(error);
+  let path = "";
+  let shop: string | null = null;
+  try {
+    const url = new URL(request.url);
+    path = url.pathname;
+    shop = url.searchParams.get("shop");
+  } catch {
+    // keep the defaults
+  }
+  void logError("route", error, { shop, context: { method: request.method, path } });
+}
 
 export const streamTimeout = 5000;
 
@@ -48,6 +72,7 @@ export default async function handleRequest(
         onError(error) {
           responseStatusCode = 500;
           console.error(error);
+          void logError("render", error, { context: { path: new URL(request.url).pathname } });
         },
       }
     );

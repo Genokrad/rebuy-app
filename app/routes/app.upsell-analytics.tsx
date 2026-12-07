@@ -1,246 +1,360 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
-import { useLoaderData, useSearchParams, useNavigation } from "@remix-run/react";
-import { useState } from "react";
+import { Link as RemixLink, useLoaderData } from "@remix-run/react";
 import {
-  Page,
-  Layout,
-  Card,
-  BlockStack,
-  InlineStack,
-  InlineGrid,
-  TextField,
-  Checkbox,
-  Button,
-  Text,
-  DataTable,
   Badge,
   Banner,
-  Spinner,
+  BlockStack,
+  ButtonGroup,
+  Button,
+  Card,
   EmptyState,
+  IndexTable,
+  InlineGrid,
+  InlineStack,
+  Layout,
+  Page,
+  Select,
+  Text,
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
+import { useMemo, useState } from "react";
+
+import { seesAllStores } from "../modules/upsell-stats/access.server";
+import { BundleDiscountSettings } from "../modules/upsell-stats/components/BundleDiscountSettings";
+import { ReportFilters } from "../modules/upsell-stats/components/ReportFilters";
+import { SyncStatus } from "../modules/upsell-stats/components/SyncStatus";
+import {
+  formatDateTime,
+  formatMoney,
+  shopLabel,
+} from "../modules/upsell-stats/components/format";
+import type { OrdersRequest } from "../modules/upsell-stats/queries/keys";
+import { useShopReportQuery } from "../modules/upsell-stats/queries/useShopReportQuery";
+import { useSyncMutation } from "../modules/upsell-stats/queries/useSyncMutation";
+import type {
+  OrderSort,
+  ReportLine,
+  ReportOrder,
+  ShopCurrencyTotals,
+} from "../modules/upsell-stats/reports.server";
+import { loadShopStatuses } from "../modules/upsell-stats/reports.server";
+import {
+  buildShopReport,
+  parseFilter,
+  parseOrdersOptions,
+} from "../modules/upsell-stats/reportViews.server";
 import { authenticate } from "../shopify.server";
-import { getUpsellOrders } from "../graphql/upsellOrdersService";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function toDateOnly(date: Date): string {
-  return date.toISOString().split("T")[0];
-}
-
+// First paint comes from here; every later change of store, dates, sorting or
+// page goes through /api/upsell-stats/orders (TanStack Query). Both read the
+// database only — Shopify is asked by the background collector.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+  const params = new URL(request.url).searchParams;
+  // The store picker lists what this store may see (access.server.ts).
+  const shops = (await loadShopStatuses()).filter(
+    (row) => row.shop === session.shop || seesAllStores(session.shop),
+  );
+  const requested = params.get("shop");
+  const shop =
+    requested && shops.some((row) => row.shop === requested) ? requested : session.shop;
 
-  const url = new URL(request.url);
-
-  const today = new Date();
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-  const from = url.searchParams.get("from") ?? toDateOnly(thirtyDaysAgo);
-  const to = url.searchParams.get("to") ?? toDateOnly(today);
-  const includeRefunds = url.searchParams.get("include_refunds") === "true";
-
-  if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) {
-    return {
-      from,
-      to,
-      includeRefunds,
-      error: "Invalid date range (expected YYYY-MM-DD, from ≤ to).",
-      currency_breakdown: [],
-      orders: [],
-    };
-  }
-
+  // A hand-edited URL with a bad filter falls back to the defaults.
+  let filter = parseFilter(new URLSearchParams());
   try {
-    const result = await getUpsellOrders(request, { from, to, includeRefunds });
-    return { ...result, includeRefunds, error: null as string | null };
-  } catch (error) {
-    return {
-      from,
-      to,
-      includeRefunds,
-      error: error instanceof Error ? error.message : "Unknown error",
-      currency_breakdown: [],
-      orders: [],
-    };
+    filter = parseFilter(params);
+  } catch {
+    // keep the defaults
   }
+  const options = parseOrdersOptions(new URLSearchParams());
+  const initial = await buildShopReport(shop, filter, options);
+
+  return {
+    request: { shop, filter, ...options } satisfies OrdersRequest,
+    initial,
+    shops: shops.map((row) => ({ shop: row.shop, name: row.name })),
+  };
 };
 
+type CurrencyMode = "shop" | "usd";
+
+const SORT_BY_COLUMN: Array<OrderSort | null> = ["orderedAt", null, null, "revenue"];
+
+function sumBy(rows: ShopCurrencyTotals[], pick: (row: ShopCurrencyTotals) => number): number {
+  return rows.reduce((total, row) => total + pick(row), 0);
+}
+
+// One figure of the cards: a single USD amount, or one amount per currency
+// the store sold in (one, unless the store changed its currency).
+function figure(
+  rows: ShopCurrencyTotals[],
+  mode: CurrencyMode,
+  shopAmount: (row: ShopCurrencyTotals) => number,
+  usdAmount: (row: ShopCurrencyTotals) => number,
+): string {
+  if (mode === "usd") return formatMoney(sumBy(rows, usdAmount), "USD");
+  if (rows.length === 0) return "0.00";
+  return rows.map((row) => formatMoney(shopAmount(row), row.currency)).join(" + ");
+}
+
+function StatCard({ title, value, hint }: { title: string; value: string; hint?: string }) {
+  return (
+    <Card>
+      <BlockStack gap="100">
+        <Text as="h3" variant="headingSm" tone="subdued">
+          {title}
+        </Text>
+        <Text as="p" variant="headingLg">
+          {value}
+        </Text>
+        {hint && (
+          <Text as="p" variant="bodySm" tone="subdued">
+            {hint}
+          </Text>
+        )}
+      </BlockStack>
+    </Card>
+  );
+}
+
+function LineSummary({ line, currency }: { line: ReportLine; currency: string }) {
+  const refunded = line.quantity - line.currentQuantity;
+  return (
+    <InlineStack gap="150" blockAlign="center" wrap>
+      {line.isCartUpsell && <Badge tone="info">Slider</Badge>}
+      {line.bundleDiscounts.map((name) => (
+        <Badge key={name} tone="success">
+          {name}
+        </Badge>
+      ))}
+      <Text as="span">
+        {line.title} × {line.quantity}: {formatMoney(line.netRevenue, currency)}
+      </Text>
+      {line.discountTotal > 0 && (
+        <Text as="span" tone="subdued">
+          (−{formatMoney(line.discountTotal, currency)} discount)
+        </Text>
+      )}
+      {refunded > 0 && (
+        <Text as="span" tone="subdued">
+          ({refunded} of {line.quantity} refunded)
+        </Text>
+      )}
+    </InlineStack>
+  );
+}
+
+function orderRevenue(order: ReportOrder, mode: CurrencyMode): string {
+  if (mode === "shop") return formatMoney(order.revenue, order.currency);
+  return order.revenueUsd === null ? "no rate" : formatMoney(order.revenueUsd, "USD");
+}
+
 export default function UpsellAnalytics() {
-  const data = useLoaderData<typeof loader>();
-  const [, setSearchParams] = useSearchParams();
-  const navigation = useNavigation();
-  const isLoading = navigation.state !== "idle";
+  const loaderData = useLoaderData<typeof loader>();
+  const [request, setRequest] = useState<OrdersRequest>(loaderData.request);
+  const [mode, setMode] = useState<CurrencyMode>("shop");
 
-  const [from, setFrom] = useState(data.from);
-  const [to, setTo] = useState(data.to);
-  const [includeRefunds, setIncludeRefunds] = useState(data.includeRefunds);
+  const isInitialRequest = request === loaderData.request;
+  const report = useShopReportQuery(
+    request,
+    isInitialRequest ? (loaderData.initial ?? undefined) : undefined,
+  );
+  const sync = useSyncMutation();
 
-  const apply = () => {
-    const params = new URLSearchParams();
-    params.set("from", from);
-    params.set("to", to);
-    if (includeRefunds) params.set("include_refunds", "true");
-    setSearchParams(params);
-  };
+  const shopOptions = useMemo(
+    () => loaderData.shops.map((shop) => ({ label: shopLabel(shop), value: shop.shop })),
+    [loaderData.shops],
+  );
 
-  const orderRows = data.orders.map((order) => [
-    order.order_name,
-    new Date(order.created_at).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }),
-    order.currency,
-    // Per item: [kind] title ×qty: net (−discount). Kind = upsell or discount name.
-    order.upsell_items
-      .map((item) => {
-        const tags = [
-          item.is_upsell ? "upsell" : null,
-          ...item.matched_discounts,
-        ].filter(Boolean);
-        const tag = tags.length ? `[${tags.join("/")}] ` : "";
-        const disc =
-          item.discount_amount > 0
-            ? ` (−${item.discount_amount.toFixed(2)})`
-            : "";
-        return `${tag}${item.title} ×${item.quantity}: ${item.net_total.toFixed(2)}${disc}`;
-      })
-      .join("; "),
-    order.matched_discounts.length ? order.matched_discounts.join(", ") : "—",
-    `${order.upsell_revenue.toFixed(2)} ${order.currency}`,
-  ]);
+  const data = report.data;
+  const update = (patch: Partial<OrdersRequest>) =>
+    // Any change of what is shown starts again from the first page.
+    setRequest((current) => ({ ...current, page: 1, ...patch }));
+
+  if (!data) {
+    return (
+      <Page>
+        <TitleBar title="Upsell Analytics" />
+        <Banner tone={report.error ? "critical" : "info"}>
+          <p>{report.error ? report.error.message : "Loading…"}</p>
+        </Banner>
+      </Page>
+    );
+  }
+
+  const { totals, orders, shop } = data;
+  const ordersCount = sumBy(totals, (row) => row.ordersCount);
+  const withoutRate = sumBy(totals, (row) => row.ordersWithoutRate);
+  const pageCount = Math.max(1, Math.ceil(orders.total / orders.pageSize));
+  const sortColumnIndex = SORT_BY_COLUMN.indexOf(request.sort);
 
   return (
-    <Page>
+    <Page fullWidth>
       <TitleBar title="Upsell Analytics" />
       <Layout>
-        {/* Filters */}
         <Layout.Section>
           <Card>
             <BlockStack gap="400">
-              <Text as="h2" variant="headingMd">
-                Filters
-              </Text>
-              <InlineStack gap="400" align="start" blockAlign="end" wrap>
-                <TextField
-                  label="From"
-                  type="date"
-                  value={from}
-                  onChange={setFrom}
-                  autoComplete="off"
+              <ReportFilters
+                filter={request.filter}
+                onChange={(filter) => update({ filter })}
+              >
+                <Select
+                  label="Store"
+                  options={shopOptions}
+                  value={request.shop}
+                  onChange={(value) => update({ shop: value })}
                 />
-                <TextField
-                  label="To"
-                  type="date"
-                  value={to}
-                  onChange={setTo}
-                  autoComplete="off"
-                />
-                <Checkbox
-                  label="Include cancelled / refunded"
-                  checked={includeRefunds}
-                  onChange={setIncludeRefunds}
-                />
-                <Button variant="primary" onClick={apply} loading={isLoading}>
-                  Apply
-                </Button>
+              </ReportFilters>
+              <InlineStack gap="400" align="space-between" blockAlign="center" wrap>
+                <ButtonGroup variant="segmented">
+                  <Button pressed={mode === "shop"} onClick={() => setMode("shop")}>
+                    Store currency
+                  </Button>
+                  <Button pressed={mode === "usd"} onClick={() => setMode("usd")}>
+                    USD
+                  </Button>
+                </ButtonGroup>
+                <RemixLink to="/app/upsell-summary">All stores in USD →</RemixLink>
               </InlineStack>
+              <SyncStatus
+                shop={shop}
+                onUpdate={() => sync.mutate(shop.shop)}
+                isStarting={sync.isPending}
+              />
               <Text as="p" tone="subdued" variant="bodySm">
-                Includes line items that are either a cart upsell (
-                <code>_source = cart_upsell</code>) or carry a target bundle
-                discount (ARTDUO / GYMDUO / JUNGLEDUO / KISSENDUO / CUSHIONDUO —
-                codes or automatic). Revenue is net of all discounts. Fetched via
-                a Shopify bulk operation — large ranges may take a moment.
+                Counts line items added by the cart slider and line items with a bundle
+                discount. Revenue is net of every discount on the line and of refunded
+                quantity; money refunded without returning items is subtracted in
+                proportion to the item's share of the order. "Order refunds" is all
+                money refunded on the order, for reference. Days are in the store's timezone
+                {shop.ianaTimezone ? ` (${shop.ianaTimezone})` : ""}.
+                {mode === "usd"
+                  ? ` USD at the exchange rate of each order's day${data.fxDay ? ` (rates up to ${data.fxDay})` : ""}.`
+                  : ""}
               </Text>
             </BlockStack>
           </Card>
         </Layout.Section>
 
-        {data.error && (
+        {(report.error || sync.error) && (
           <Layout.Section>
-            <Banner tone="critical" title="Could not load upsell analytics">
-              <p>{data.error}</p>
+            <Banner tone="critical" title="Something went wrong">
+              <p>{(report.error ?? sync.error)?.message}</p>
             </Banner>
           </Layout.Section>
         )}
 
-        {isLoading && (
+        {mode === "usd" && withoutRate > 0 && (
           <Layout.Section>
-            <Card>
-              <InlineStack gap="200" align="center" blockAlign="center">
-                <Spinner size="small" accessibilityLabel="Loading" />
-                <Text as="span">Running bulk operation…</Text>
-              </InlineStack>
-            </Card>
+            <Banner tone="warning">
+              <p>
+                {withoutRate} {withoutRate === 1 ? "order has" : "orders have"} no exchange
+                rate for their currency and day and are left out of the USD figures.
+              </p>
+            </Banner>
           </Layout.Section>
         )}
 
-        {/* Currency breakdown */}
-        {!isLoading && data.currency_breakdown.length > 0 && (
-          <Layout.Section>
-            <InlineGrid
-              columns={{ xs: 1, sm: 2, md: 3 }}
-              gap="400"
-            >
-              {data.currency_breakdown.map((b) => (
-                <Card key={b.currency}>
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between">
-                      <Text as="h3" variant="headingSm">
-                        {b.currency}
-                      </Text>
-                      <Badge tone="info">{`${b.orders_count} orders`}</Badge>
-                    </InlineStack>
-                    <Text as="p" variant="heading2xl">
-                      {b.total_upsell_revenue.toFixed(2)}
-                    </Text>
-                    <Text as="p" tone="subdued" variant="bodySm">
-                      Total upsell revenue
-                    </Text>
-                  </BlockStack>
-                </Card>
-              ))}
-            </InlineGrid>
-          </Layout.Section>
-        )}
+        <Layout.Section>
+          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+            <StatCard
+              title="Revenue"
+              value={figure(totals, mode, (row) => row.revenue, (row) => row.revenueUsd)}
+              hint={request.filter.kind === "all" ? "Slider and bundles, each line once" : undefined}
+            />
+            <StatCard title="Orders" value={String(ordersCount)} />
+            <StatCard
+              title="Cart slider"
+              value={figure(totals, mode, (row) => row.sliderRevenue, (row) => row.sliderRevenueUsd)}
+            />
+            <StatCard
+              title="Bundle discounts"
+              value={figure(totals, mode, (row) => row.bundleRevenue, (row) => row.bundleRevenueUsd)}
+            />
+          </InlineGrid>
+        </Layout.Section>
 
-        {/* Orders table */}
         <Layout.Section>
           <Card padding="0">
-            {!isLoading && data.orders.length === 0 && !data.error ? (
-              <EmptyState
-                heading="No matching orders in this range"
-                image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
-              >
-                <p>
-                  No orders contained a cart upsell or a target bundle discount
-                  between {data.from} and {data.to}.
-                </p>
-              </EmptyState>
-            ) : (
-              <DataTable
-                columnContentTypes={[
-                  "text",
-                  "text",
-                  "text",
-                  "text",
-                  "text",
-                  "numeric",
-                ]}
-                headings={[
-                  "Order",
-                  "Date",
-                  "Currency",
-                  "Items (net)",
-                  "Bundle discount",
-                  "Revenue (net)",
-                ]}
-                rows={orderRows}
-              />
-            )}
+            <IndexTable
+              resourceName={{ singular: "order", plural: "orders" }}
+              itemCount={orders.orders.length}
+              selectable={false}
+              loading={report.isFetching}
+              headings={[
+                { title: "Date" },
+                { title: "Order" },
+                { title: "Counted items" },
+                { title: mode === "usd" ? "Revenue, USD" : "Revenue", alignment: "end" },
+              ]}
+              sortable={SORT_BY_COLUMN.map((sort) => sort !== null)}
+              sortColumnIndex={sortColumnIndex}
+              sortDirection={request.descending ? "descending" : "ascending"}
+              defaultSortDirection="descending"
+              onSort={(index, direction) => {
+                const sort = SORT_BY_COLUMN[index];
+                if (sort) update({ sort, descending: direction === "descending" });
+              }}
+              emptyState={
+                <EmptyState
+                  heading="No cart sales in this range"
+                  image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
+                >
+                  <p>
+                    No order from {request.filter.from} to {request.filter.to} has a cart
+                    slider item or a bundle discount.
+                  </p>
+                </EmptyState>
+              }
+              pagination={{
+                hasPrevious: orders.page > 1,
+                hasNext: orders.page < pageCount,
+                onPrevious: () => setRequest((current) => ({ ...current, page: current.page - 1 })),
+                onNext: () => setRequest((current) => ({ ...current, page: current.page + 1 })),
+                label: `Page ${orders.page} of ${pageCount} · ${orders.total} orders`,
+              }}
+            >
+              {orders.orders.map((order, index) => (
+                <IndexTable.Row id={order.orderId} key={order.orderId} position={index}>
+                  <IndexTable.Cell>
+                    {formatDateTime(order.orderedAt, shop.ianaTimezone)}
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <InlineStack gap="150" blockAlign="center" wrap={false}>
+                      <Text as="span" fontWeight="semibold">
+                        {order.name}
+                      </Text>
+                      {order.cancelledAt && <Badge tone="critical">Cancelled</Badge>}
+                    </InlineStack>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <BlockStack gap="100">
+                      {order.lines.map((line) => (
+                        <LineSummary key={line.lineItemId} line={line} currency={order.currency} />
+                      ))}
+                    </BlockStack>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <BlockStack gap="050" inlineAlign="end">
+                      <Text as="span" alignment="end" numeric>
+                        {orderRevenue(order, mode)}
+                      </Text>
+                      {order.refundedTotal > 0 && (
+                        <Text as="span" alignment="end" tone="subdued" variant="bodySm">
+                          order refunds: {formatMoney(order.refundedTotal, order.currency)}
+                        </Text>
+                      )}
+                    </BlockStack>
+                  </IndexTable.Cell>
+                </IndexTable.Row>
+              ))}
+            </IndexTable>
           </Card>
+        </Layout.Section>
+
+        <Layout.Section>
+          <BundleDiscountSettings />
         </Layout.Section>
       </Layout>
     </Page>
