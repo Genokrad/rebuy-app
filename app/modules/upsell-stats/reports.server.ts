@@ -62,7 +62,7 @@ export type ReportOrder = {
   // Null when there is no exchange rate for the order's currency and day.
   revenueUsd: number | null;
   // Money refunded on the whole order (any item, shipping, adjustments), in
-  // shop currency. Shown, not subtracted: Shopify gives no per-line split.
+  // shop currency. For reference; what revenue loses is in NET_REVENUE_SQL.
   refundedTotal: number;
   hasSlider: boolean;
   bundleDiscounts: string[];
@@ -76,13 +76,20 @@ export type OrdersPage = {
   pageSize: number;
 };
 
-// THE definition of a line's net revenue, in shop currency: price minus every
-// discount, for the quantity that was not refunded or removed. Every report
-// figure is a sum of this expression. `d` is lineDiscountsSql.
-const NET_REVENUE_SQL = Prisma.sql`COALESCE(
-  (l."originalTotal" - d."discountTotal") * l."currentQuantity" / NULLIF(l."quantity", 0),
+// THE definition of a line's net revenue, in shop currency. Every report
+// figure is a sum of this expression. `d` is lineDiscountsSql, `so` the order.
+//   1. price minus every discount, for the quantity that was not refunded
+//      or removed;
+//   2. less the line's share of money refunded without items: the order's
+//      negative refund discrepancy, split over the order's items by value
+//      (a line worth 20 % of the items carries 20 % of it). A discrepancy in
+//      the merchant's favour (a restocking fee kept) belongs to returned
+//      items and is not added to the ones that stayed.
+const NET_REVENUE_SQL = Prisma.sql`GREATEST(0, COALESCE(
+  (l."originalTotal" - d."discountTotal") * l."currentQuantity" / NULLIF(l."quantity", 0)
+    * (1 + COALESCE(LEAST(so."refundDiscrepancy", 0) / NULLIF(so."itemsNetTotal", 0), 0)),
   0
-)`;
+))`;
 
 // THE definition of a bundle line: it carries a discount whose name is on
 // the bundle discount list now (narrowed to the asked names, if any). One
@@ -117,6 +124,7 @@ function selectedSql(filter: ReportFilter, shop: string | null): Prisma.Sql {
   return Prisma.sql`
     selected_orders AS (
       SELECT o."shop", o."orderId", o."name", o."orderedAt", o."cancelledAt", o."currency",
+             o."itemsNetTotal", o."refundDiscrepancy",
              ${usdRate} / ${ownRate} AS "usdFactor"
       FROM "UpsellOrder" o
       JOIN "Shop" s ON s."shop" = o."shop"

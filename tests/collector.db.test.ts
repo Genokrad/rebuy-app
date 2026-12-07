@@ -20,6 +20,8 @@ const orderRow = (id: number, updatedAt = "2026-03-09T08:00:00Z", createdAt = "2
     updatedAt,
     cancelledAt: null,
     currencyCode: "EUR",
+    refundDiscrepancySet: { shopMoney: { amount: "0.00" } },
+    refunds: [],
   });
 
 const lineRow = (orderId: number, id: number, slider = true) =>

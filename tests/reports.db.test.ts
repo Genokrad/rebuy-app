@@ -34,7 +34,12 @@ async function addOrder(
   id: number,
   orderedAt: string,
   lines: LineInput[],
-  extra: { cancelledAt?: string; currency?: string } = {},
+  extra: {
+    cancelledAt?: string;
+    currency?: string;
+    itemsNetTotal?: string;
+    refundDiscrepancy?: string;
+  } = {},
 ) {
   const orderId = `gid://shopify/Order/${id}`;
   await prisma.upsellOrder.create({
@@ -46,6 +51,8 @@ async function addOrder(
       cancelledAt: extra.cancelledAt ? new Date(extra.cancelledAt) : null,
       currency: extra.currency ?? (shop === BERLIN ? "EUR" : "PLN"),
       shopifyUpdatedAt: new Date(orderedAt),
+      itemsNetTotal: extra.itemsNetTotal ?? "0",
+      refundDiscrepancy: extra.refundDiscrepancy ?? "0",
       lines: {
         create: lines.map((line) => ({
           lineItemId: `gid://shopify/LineItem/${line.id}`,
@@ -247,6 +254,38 @@ describe.skipIf(!hasTestDatabase)("reports", () => {
 
     await replaceBundleDiscountNames(["ARTDUO"]);
     expect((await loadTotals(FILTER, BERLIN))[0]).toMatchObject({ revenue: 10, bundleRevenue: 0 });
+  });
+
+  it("subtracts money refunded without items in proportion to the line's share", async () => {
+    // Items worth 100, the slider line 20 of them; 10 refunded as money alone.
+    await addOrder(
+      BERLIN, 1, "2026-03-10T12:00:00Z",
+      [{ id: 11, original: "20.00" }],
+      { itemsNetTotal: "100.00", refundDiscrepancy: "-10.00" },
+    );
+    // A discrepancy in the merchant's favour adds nothing.
+    await addOrder(
+      BERLIN, 2, "2026-03-11T12:00:00Z",
+      [{ id: 21, original: "30.00" }],
+      { itemsNetTotal: "60.00", refundDiscrepancy: "6.00" },
+    );
+    // More refunded than the items are worth: never below zero.
+    await addOrder(
+      BERLIN, 3, "2026-03-12T12:00:00Z",
+      [{ id: 31, original: "5.00" }],
+      { itemsNetTotal: "5.00", refundDiscrepancy: "-9.00" },
+    );
+    // Everything returned: nothing left to take a share from.
+    await addOrder(
+      BERLIN, 4, "2026-03-13T12:00:00Z",
+      [{ id: 41, original: "15.00", quantity: 1, currentQuantity: 0 }],
+      { itemsNetTotal: "0.00", refundDiscrepancy: "-3.00" },
+    );
+
+    const page = await loadOrdersPage(BERLIN, FILTER, { page: 1, sort: "orderedAt", descending: false });
+    expect(page.orders.map((order) => order.revenue)).toEqual([18, 30, 0, 0]);
+    expect(page.orders[0].lines[0].netRevenue).toBe(18);
+    expect((await loadTotals(FILTER, BERLIN))[0]).toMatchObject({ revenue: 48, sliderRevenue: 48 });
   });
 
   it("shows the money refunded on an order without subtracting it", async () => {

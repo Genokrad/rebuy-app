@@ -298,9 +298,11 @@ list (edited on the page). Changing the list therefore applies at once and
 to any period, without collecting again.
 
 Net revenue of a line = (price − its discounts) × quantity left after
-refunds and order edits ÷ ordered quantity. Money refunded on an order is
-shown next to it but not subtracted: Shopify reports it per order, not per
-line, so a refund of money without items stays in the figures.
+refunds and order edits ÷ ordered quantity, less the line's share of money
+refunded without returning items. That money is Shopify's refund discrepancy
+of the order (when negative); it is split over the order's items by value, so
+an item worth 20 % of the order carries 20 % of it. The total refunded on an
+order is also shown next to it, for reference.
 
 Stores are called with their stored offline session. A store is marked
 disconnected, and not asked again until the app is opened in it, only when
