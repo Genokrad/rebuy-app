@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
+import { json } from "@remix-run/node";
 
 import { seesAllStores } from "../modules/upsell-stats/access.server";
 import { buildSettings } from "../modules/upsell-stats/reportViews.server";
@@ -11,7 +12,7 @@ const MAX_NAME_LENGTH = 100;
 // GET /api/upsell-stats/settings — the bundle discount list.
 export async function loader({ request }: LoaderFunctionArgs) {
   const { session } = await authenticate.admin(request);
-  return Response.json(await buildSettings(seesAllStores(session.shop)));
+  return json(await buildSettings(seesAllStores(session.shop)));
 }
 
 // PUT /api/upsell-stats/settings { bundleDiscountNames: string[] }
@@ -20,11 +21,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
 export async function action({ request }: ActionFunctionArgs) {
   const { session } = await authenticate.admin(request);
   if (request.method !== "PUT") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+    return json({ error: "Method not allowed" }, { status: 405 });
   }
   // The list is shared by all stores.
   if (!seesAllStores(session.shop)) {
-    return Response.json(
+    return json(
       { error: "This store may not change settings shared by all stores" },
       { status: 403 },
     );
@@ -38,11 +39,11 @@ export async function action({ request }: ActionFunctionArgs) {
     names.length > MAX_NAMES ||
     !names.every((name) => typeof name === "string" && name.length <= MAX_NAME_LENGTH)
   ) {
-    return Response.json(
+    return json(
       { error: "`bundleDiscountNames` must be a list of names" },
       { status: 400 },
     );
   }
   const saved = await replaceBundleDiscountNames(names as string[]);
-  return Response.json({ bundleDiscountNames: saved, canEdit: true });
+  return json({ bundleDiscountNames: saved, canEdit: true });
 }

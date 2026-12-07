@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
+import { json } from "@remix-run/node";
 
 import { logError } from "../modules/error-log/errorLog.server";
 import { authenticate } from "../shopify.server";
@@ -9,7 +10,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const { session } = await authenticate.admin(request);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.message !== "string") {
-    return Response.json({ error: "`message` is required" }, { status: 400 });
+    return json({ error: "`message` is required" }, { status: 400 });
   }
   const what = typeof body.what === "string" ? body.what.slice(0, 60) : "unknown";
   const error = new Error(body.message);

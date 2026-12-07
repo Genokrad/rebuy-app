@@ -1,4 +1,5 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { json } from "@remix-run/node";
 
 import { seesAllStores } from "../modules/upsell-stats/access.server";
 import {
@@ -15,7 +16,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const { session } = await authenticate.admin(request);
   try {
     const filter = parseFilter(new URL(request.url).searchParams);
-    return Response.json(
+    return json(
       await buildSummary(filter, seesAllStores(session.shop) ? null : session.shop),
     );
   } catch (error) {

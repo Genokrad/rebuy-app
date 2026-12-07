@@ -16,6 +16,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["app/**/*.{test,spec}.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
+    setupFiles: ["./tests/remixGlobals.ts"],
     globalSetup: ["tests/globalSetup.ts"],
     // Database tests share one database.
     fileParallelism: false,
