@@ -1,4 +1,5 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { json } from "@remix-run/node";
 
 import { assertMayAccess } from "../modules/upsell-stats/access.server";
 import {
@@ -23,8 +24,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
       parseFilter(params),
       parseOrdersOptions(params),
     );
-    if (!report) return Response.json({ error: "Unknown store" }, { status: 404 });
-    return Response.json(report);
+    if (!report) return json({ error: "Unknown store" }, { status: 404 });
+    return json(report);
   } catch (error) {
     return badRequestResponse(error);
   }
