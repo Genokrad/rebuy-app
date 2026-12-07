@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ShopDisconnectedError,
   createShopifyGateway,
+  linesOf,
   permanentRefusal,
 } from "../app/modules/upsell-stats/shopifyGateway.server";
 
@@ -89,5 +90,61 @@ describe("createShopifyGateway", () => {
     const unavailable = httpError(503);
     graphql.mockRejectedValueOnce(unavailable);
     await expect(gateway.fetchShopDetails()).rejects.toBe(unavailable);
+  });
+});
+
+describe("linesOf", () => {
+  // A body that is not Node's ReadableStream: only the reader protocol, as
+  // the Response of a replaced fetch gives it.
+  function body(chunks: string[]) {
+    const encoder = new TextEncoder();
+    const queue = chunks.map((chunk) => encoder.encode(chunk));
+    let cancelled = false;
+    return {
+      wasCancelled: () => cancelled,
+      getReader: () => ({
+        read: async () =>
+          queue.length > 0 ? { done: false, value: queue.shift() } : { done: true },
+        cancel: async () => {
+          cancelled = true;
+        },
+      }),
+    };
+  }
+
+  async function collect(chunks: string[]): Promise<string[]> {
+    const lines: string[] = [];
+    for await (const line of linesOf(body(chunks))) lines.push(line);
+    return lines;
+  }
+
+  it("joins lines split across chunks, also inside a multi-byte character", async () => {
+    const [first, second] = ["{\"a\":\"é", "\"}\n{\"b\":2}\n"];
+    const bytes = new TextEncoder().encode(first + second);
+    // Cut in the middle of "é" (two bytes).
+    const cut = new TextEncoder().encode(first).length - 1;
+    const queue = [bytes.slice(0, cut), bytes.slice(cut)];
+    const lines: string[] = [];
+    const stream = {
+      getReader: () => ({
+        read: async () => (queue.length ? { done: false, value: queue.shift() } : { done: true }),
+        cancel: async () => undefined,
+      }),
+    };
+    for await (const line of linesOf(stream)) lines.push(line);
+    expect(lines).toEqual(['{"a":"é"}', '{"b":2}']);
+  });
+
+  it("yields a last line without a newline and nothing for an empty body", async () => {
+    expect(await collect(["one\ntw", "o"])).toEqual(["one", "two"]);
+    expect(await collect([])).toEqual([]);
+  });
+
+  it("cancels the download when the consumer stops early", async () => {
+    const source = body(["one\ntwo\nthree\n"]);
+    for await (const line of linesOf(source)) {
+      if (line === "one") break;
+    }
+    expect(source.wasCancelled()).toBe(true);
   });
 });
