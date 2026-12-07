@@ -1,7 +1,3 @@
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-
 import { SessionNotFoundError } from "@shopify/shopify-app-remix/server";
 
 import type { unauthenticated as Unauthenticated } from "../../shopify.server";
@@ -145,17 +141,44 @@ async function waitForBulkResult(
   throw new Error("Bulk operation did not finish in time");
 }
 
+// Lines of a text stream, read with the stream's own reader. Not
+// Readable.fromWeb: Remix replaces the global fetch, and the body of its
+// Response is not the ReadableStream class Node's helper insists on.
+export async function* linesOf(
+  body: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<unknown> } },
+): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finished = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end = buffer.indexOf("\n");
+      while (end >= 0) {
+        yield buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        end = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer) yield buffer;
+    finished = true;
+  } finally {
+    // The consumer stopped early (an error while storing): drop the rest.
+    if (!finished) await reader.cancel().catch(() => undefined);
+  }
+}
+
 async function* readLines(url: string): AsyncGenerator<string> {
   // The signal also ends a download that stalls halfway.
   const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   if (!response.ok || !response.body) {
     throw new Error(`Failed to download bulk result: HTTP ${response.status}`);
   }
-  const lines = createInterface({
-    input: Readable.fromWeb(response.body as unknown as NodeReadableStream),
-    crlfDelay: Infinity,
-  });
-  for await (const line of lines) yield line;
+  yield* linesOf(response.body);
 }
 
 async function* noLines(): AsyncGenerator<string> {}
