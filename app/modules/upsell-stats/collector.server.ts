@@ -8,6 +8,7 @@ import {
   saveShopDetails,
 } from "../shops/shops.server";
 import { parseBulkOrders } from "./parseBulkOrders";
+import { gidToId } from "./shopifyIds";
 import type { ShopifyGateway } from "./shopifyGateway.server";
 import { ShopDisconnectedError, createShopifyGateway } from "./shopifyGateway.server";
 import type { ParsedOrder } from "./types";
@@ -89,7 +90,7 @@ async function collect(
 
   let ordersFetched = 0;
   let ordersStored = 0;
-  const seenOrderIds: string[] = [];
+  const seenOrderIds: bigint[] = [];
   let batch: ParsedOrder[] = [];
   const flush = async () => {
     if (batch.length === 0) return;
@@ -100,7 +101,7 @@ async function collect(
   };
   for await (const order of parseBulkOrders(lines)) {
     batch.push(order);
-    if (isFullRead) seenOrderIds.push(order.id);
+    if (isFullRead) seenOrderIds.push(gidToId(order.id, "Order"));
     if (batch.length >= STORE_BATCH_SIZE) await flush();
   }
   await flush();

@@ -292,7 +292,8 @@ A background job inside the web process (`app/background.server.ts`) fills it:
 What is stored (`UpsellOrder` and its child tables): line items added by the
 theme's cart slider (hidden property `_source = cart_upsell`) and line items
 with any discount, each discount as a row of `UpsellLineDiscount`, and the
-order's refunds (`UpsellRefund`). Which lines a report counts is decided when
+order's refunds (`UpsellRefund`). Shopify ids are stored as the number at
+the end of the gid and leave the database in gid form again. Which lines a report counts is decided when
 it is read: slider lines, and lines with a discount on the bundle discount
 list (edited on the page). Changing the list therefore applies at once and
 to any period, without collecting again.

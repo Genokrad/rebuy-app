@@ -1,3 +1,4 @@
+import { gidToId } from "./shopifyIds";
 import type { KeptLine, KeptOrder, ParsedLineItem, ParsedOrder } from "./types";
 
 // Hidden line item property the theme's cart slider stamps on /cart/add.js
@@ -47,10 +48,10 @@ function keepLine(line: ParsedLineItem): KeptLine | null {
   }
 
   return {
-    lineItemId: line.id,
+    lineItemId: gidToId(line.id, "LineItem"),
     title: line.title,
     sku: line.sku,
-    variantId: line.variantId,
+    variantId: line.variantId === null ? null : gidToId(line.variantId, "ProductVariant"),
     quantity: line.quantity,
     currentQuantity: line.currentQuantity,
     originalTotal: toMoney(line.originalTotal),
@@ -74,7 +75,7 @@ export function classifyOrder(order: ParsedOrder): KeptOrder | null {
   if (lines.length === 0) return null;
 
   return {
-    orderId: order.id,
+    orderId: gidToId(order.id, "Order"),
     name: order.name,
     orderedAt: new Date(order.createdAt),
     cancelledAt: order.cancelledAt ? new Date(order.cancelledAt) : null,
@@ -85,7 +86,7 @@ export function classifyOrder(order: ParsedOrder): KeptOrder | null {
     ),
     refundDiscrepancy: toMoney(order.refundDiscrepancy),
     refunds: order.refunds.map((refund) => ({
-      refundId: refund.id,
+      refundId: gidToId(refund.id, "Refund"),
       refundedAt: new Date(refund.createdAt),
       totalRefunded: toMoney(refund.totalRefunded),
     })),

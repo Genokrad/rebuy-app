@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import prisma from "../../db.server";
 import { classifyOrder, normalizeDiscountName } from "./classifyOrder";
+import { gidToId } from "./shopifyIds";
 import type { KeptOrder, ParsedOrder } from "./types";
 
 export async function loadBundleDiscountNames(): Promise<string[]> {
@@ -37,7 +38,7 @@ async function storeKeptOrder(shop: string, order: KeptOrder): Promise<void> {
   const orderId = order.orderId;
   await prisma.$transaction(async (transaction) => {
     // Never overwrite a newer version of the order with an older one.
-    const written = await transaction.$queryRaw<Array<{ orderId: string }>>`
+    const written = await transaction.$queryRaw<Array<{ orderId: bigint }>>`
       INSERT INTO "UpsellOrder"
         ("shop", "orderId", "name", "orderedAt", "cancelledAt", "currency", "shopifyUpdatedAt",
          "itemsNetTotal", "refundDiscrepancy")
@@ -107,12 +108,12 @@ export async function storeOrders(
   shop: string,
   orders: ParsedOrder[],
 ): Promise<{ stored: number }> {
-  const notKept: string[] = [];
+  const notKept: bigint[] = [];
   let stored = 0;
   for (const order of orders) {
     const kept = classifyOrder(order);
     if (!kept) {
-      notKept.push(order.id);
+      notKept.push(gidToId(order.id, "Order"));
       continue;
     }
     await storeKeptOrder(shop, kept);
@@ -133,12 +134,12 @@ export async function storeOrders(
 export async function removeOrdersMissingFromShopify(
   shop: string,
   since: Date,
-  seenOrderIds: string[],
+  seenOrderIds: bigint[],
 ): Promise<number> {
   return prisma.$executeRaw`
     DELETE FROM "UpsellOrder"
     WHERE "shop" = ${shop}
       AND "orderedAt" >= ${since}
-      AND "orderId" <> ALL(${seenOrderIds}::text[])
+      AND "orderId" <> ALL(${seenOrderIds}::bigint[])
   `;
 }

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import prisma from "../../db.server";
 import { rateOnDaySql } from "../fx-rates/fxRates.server";
+import { idToGid } from "./shopifyIds";
 
 // Which qualifying lines a report counts. A line can be both a slider add
 // and a bundle; "all" counts it once.
@@ -37,6 +38,7 @@ export type ShopCurrencyTotals = {
   ordersWithoutRate: number;
 };
 
+// Ids leave the database in Shopify's gid form (shopifyIds.ts).
 export type ReportLine = {
   lineItemId: string;
   title: string;
@@ -204,7 +206,7 @@ export async function loadTotals(
 }
 
 type OrderRow = {
-  orderId: string;
+  orderId: bigint;
   name: string;
   orderedAt: Date;
   cancelledAt: Date | null;
@@ -245,10 +247,10 @@ export async function loadOrdersPage(
         WHERE r."shop" = so."shop" AND r."orderId" = so."orderId") AS "refundedTotal",
       bool_or(sl."isCartUpsell") AS "hasSlider",
       json_agg(json_build_object(
-        'lineItemId', sl."lineItemId",
+        'lineItemId', 'gid://shopify/LineItem/' || sl."lineItemId",
         'title', sl."title",
         'sku', sl."sku",
-        'variantId', sl."variantId",
+        'variantId', 'gid://shopify/ProductVariant/' || sl."variantId",
         'quantity', sl."quantity",
         'currentQuantity', sl."currentQuantity",
         'originalTotal', sl."originalTotal",
@@ -271,7 +273,7 @@ export async function loadOrdersPage(
     pageSize,
     total: rows.length > 0 ? Number(rows[0].total) : await countOrders(shop, filter),
     orders: rows.map((row) => ({
-      orderId: row.orderId,
+      orderId: idToGid(row.orderId, "Order"),
       name: row.name,
       orderedAt: row.orderedAt.toISOString(),
       cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,

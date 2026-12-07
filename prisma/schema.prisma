@@ -260,7 +260,9 @@ model Shop {
 // the bundle discount list.
 model UpsellOrder {
   shop              String
-  orderId           String // gid://shopify/Order/…
+  // The number of gid://shopify/Order/… (shopifyIds.ts); likewise the
+  // other Shopify ids of these tables.
+  orderId           BigInt
   name              String
   // When the order was placed (Shopify), not when we collected it.
   orderedAt         DateTime  @db.Timestamptz(3)
@@ -292,12 +294,12 @@ model UpsellOrder {
 // rows of UpsellLineDiscount; net revenue is computed at read time.
 model UpsellOrderLine {
   shop            String
-  orderId         String
-  lineItemId      String // gid://shopify/LineItem/…
+  orderId         BigInt
+  lineItemId      BigInt
   // As on the order (a snapshot: the product may be renamed later).
   title           String
   sku             String?
-  variantId       String?
+  variantId       BigInt?
   quantity        Int
   // Quantity left after refunds and order edits (Shopify currentQuantity).
   currentQuantity Int
@@ -316,8 +318,8 @@ model UpsellOrderLine {
 // appear here too.
 model UpsellLineDiscount {
   shop       String
-  orderId    String
-  lineItemId String
+  orderId    BigInt
+  lineItemId BigInt
   // Discount code or title in the one spelling used for matching (trimmed,
   // upper case); '' for a discount Shopify gives no name for. Allocations of
   // the same name on a line are summed.
@@ -336,8 +338,8 @@ model UpsellLineDiscount {
 // refunded beyond that through UpsellOrder.refundDiscrepancy.
 model UpsellRefund {
   shop          String
-  orderId       String
-  refundId      String // gid://shopify/Refund/…
+  orderId       BigInt
+  refundId      BigInt
   refundedAt    DateTime @db.Timestamptz(3)
   totalRefunded Decimal  @db.Decimal(18, 2)
 
