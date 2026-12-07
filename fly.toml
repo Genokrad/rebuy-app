@@ -8,11 +8,15 @@ primary_region = 'fra'
 
 [build]
 
+[deploy]
+  # One-off machine before each release; a failing migration stops the deploy
+  # instead of crash-looping the app. Needs the DATABASE_URL secret.
+  release_command = 'npx prisma migrate deploy'
+
 [env]
 
-[processes]
-  app = 'node ./dbsetup.js npm run docker-start'
-
+# The old SQLite file (/data/dev.sqlite) stays mounted until the copy into
+# Postgres is confirmed (scripts/sqlite-to-postgres.mjs); remove afterwards.
 [[mounts]]
   source = 'data'
   destination = '/data'
@@ -26,7 +30,6 @@ primary_region = 'fra'
   auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
-  processes = ['app']
 
 [[vm]]
   memory = '2gb'
