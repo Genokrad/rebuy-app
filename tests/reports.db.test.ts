@@ -6,6 +6,7 @@ import {
   loadShopStatuses,
   loadTotals,
 } from "../app/modules/upsell-stats/reports.server";
+import { replaceBundleDiscountNames } from "../app/modules/upsell-stats/upsellStore.server";
 import { hasTestDatabase, prisma, resetStatistics } from "./database";
 
 const BERLIN = "berlin.myshopify.com";
@@ -52,10 +53,15 @@ async function addOrder(
           quantity: line.quantity ?? 1,
           currentQuantity: line.currentQuantity ?? line.quantity ?? 1,
           originalTotal: line.original,
-          discountTotal: line.discount ?? "0",
           isCartUpsell: line.slider ?? !(line.bundles && line.bundles.length > 0),
-          bundleDiscounts: line.bundles ?? [],
-          discountNames: line.bundles ?? [],
+          // The whole discount on the first name; a line without names gets
+          // its discount as a store-wide sale code.
+          discounts: {
+            create: (line.bundles ?? (line.discount ? ["SALE"] : [])).map((name, index) => ({
+              name,
+              amount: index === 0 ? (line.discount ?? "0") : "0",
+            })),
+          },
         })),
       },
     },
@@ -211,6 +217,51 @@ describe.skipIf(!hasTestDatabase)("reports", () => {
     ]);
     const [totals] = await loadTotals(filter, BERLIN);
     expect(totals).toMatchObject({ ordersCount: 1, revenue: 40, sliderRevenue: 10, bundleRevenue: 30 });
+  });
+
+  it("applies the bundle list of the moment the report is read", async () => {
+    await addOrder(BERLIN, 1, "2026-03-10T12:00:00Z", [
+      // Stored because it has a discount; not on the list yet.
+      { id: 11, original: "30.00", discount: "5.00", slider: false, bundles: ["SPRINGDUO"] },
+      { id: 12, original: "10.00" },
+    ]);
+    await addOrder(BERLIN, 2, "2026-03-11T12:00:00Z", [
+      { id: 21, original: "50.00", discount: "10.00", slider: false },
+    ]);
+    expect(await loadTotals(FILTER, BERLIN)).toMatchObject([
+      { ordersCount: 1, revenue: 10, sliderRevenue: 10, bundleRevenue: 0 },
+    ]);
+
+    await replaceBundleDiscountNames(["ARTDUO", "SPRINGDUO"]);
+    expect(await loadTotals(FILTER, BERLIN)).toMatchObject([
+      { ordersCount: 1, revenue: 35, sliderRevenue: 10, bundleRevenue: 25 },
+    ]);
+    const page = await loadOrdersPage(BERLIN, FILTER, { page: 1, sort: "orderedAt", descending: false });
+    expect(page.total).toBe(1);
+    expect(page.orders[0].lines[0]).toMatchObject({
+      bundleDiscounts: ["SPRINGDUO"],
+      discountNames: ["SPRINGDUO"],
+      discountTotal: 5,
+      netRevenue: 25,
+    });
+
+    await replaceBundleDiscountNames(["ARTDUO"]);
+    expect((await loadTotals(FILTER, BERLIN))[0]).toMatchObject({ revenue: 10, bundleRevenue: 0 });
+  });
+
+  it("shows the money refunded on an order without subtracting it", async () => {
+    await addOrder(BERLIN, 1, "2026-03-10T12:00:00Z", [{ id: 11, original: "40.00" }]);
+    await prisma.upsellRefund.createMany({
+      data: [5, 2.5].map((total, index) => ({
+        shop: BERLIN,
+        orderId: "gid://shopify/Order/1",
+        refundId: `gid://shopify/Refund/${index}`,
+        refundedAt: new Date("2026-03-12T12:00:00Z"),
+        totalRefunded: total,
+      })),
+    });
+    const page = await loadOrdersPage(BERLIN, FILTER, { page: 1, sort: "orderedAt", descending: false });
+    expect(page.orders[0]).toMatchObject({ revenue: 40, refundedTotal: 7.5 });
   });
 
   it("pages and reports the total, also past the last page", async () => {

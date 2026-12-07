@@ -1,9 +1,4 @@
-import type {
-  ParsedLineItem,
-  ParsedOrder,
-  QualifyingLine,
-  QualifyingOrder,
-} from "./types";
+import type { KeptLine, KeptOrder, ParsedLineItem, ParsedOrder } from "./types";
 
 // Hidden line item property the theme's cart slider stamps on /cart/add.js
 // (goodevas2: assets/cart-side-suggestions.js). The Admin API returns it in
@@ -11,7 +6,8 @@ import type {
 export const CART_UPSELL_PROPERTY_KEY = "_source";
 export const CART_UPSELL_PROPERTY_VALUE = "cart_upsell";
 
-// The one spelling of a bundle discount name used for matching and storage.
+// The one spelling of a discount name, used for storage and for matching
+// against the bundle discount list.
 export function normalizeDiscountName(name: string): string {
   return name.trim().toUpperCase();
 }
@@ -28,31 +24,15 @@ function toMoney(amount: number): string {
   return (Math.round(amount * 100) / 100).toFixed(2);
 }
 
-function classifyLine(
-  line: ParsedLineItem,
-  bundleDiscountNames: ReadonlySet<string>,
-): QualifyingLine | null {
-  const discountNames = Array.from(
-    new Set(
-      line.discountAllocations
-        .map((allocation) => allocation.name)
-        .filter((name): name is string => Boolean(name)),
-    ),
-  );
-  const bundleDiscounts = Array.from(
-    new Set(
-      discountNames
-        .map(normalizeDiscountName)
-        .filter((name) => bundleDiscountNames.has(name)),
-    ),
-  );
+function keepLine(line: ParsedLineItem): KeptLine | null {
   const isCartUpsell = isCartUpsellLine(line);
-  if (!isCartUpsell && bundleDiscounts.length === 0) return null;
+  if (!isCartUpsell && line.discountAllocations.length === 0) return null;
 
-  const discountTotal = line.discountAllocations.reduce(
-    (sum, allocation) => sum + allocation.amount,
-    0,
-  );
+  const amountByName = new Map<string, number>();
+  for (const allocation of line.discountAllocations) {
+    const name = normalizeDiscountName(allocation.name ?? "");
+    amountByName.set(name, (amountByName.get(name) ?? 0) + allocation.amount);
+  }
 
   return {
     lineItemId: line.id,
@@ -62,24 +42,23 @@ function classifyLine(
     quantity: line.quantity,
     currentQuantity: line.currentQuantity,
     originalTotal: toMoney(line.originalTotal),
-    discountTotal: toMoney(discountTotal),
     isCartUpsell,
-    bundleDiscounts,
-    discountNames,
+    discounts: Array.from(amountByName, ([name, amount]) => ({
+      name,
+      amount: toMoney(amount),
+    })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
-// What we keep of an order: only the lines that are a cart slider add or
-// carry a bundle discount. Null when the order has none — such an order is
-// Shopify's alone and is not stored. `bundleDiscountNames` must already be
-// normalized (normalizeDiscountName).
-export function classifyOrder(
-  order: ParsedOrder,
-  bundleDiscountNames: ReadonlySet<string>,
-): QualifyingOrder | null {
+// What we keep of an order: the lines the cart slider added and the lines
+// with any discount — a superset of what reports count, so that "is this a
+// bundle discount" can be decided when a report is read, with the list of
+// that moment. Null when the order has no such line: it is Shopify's alone
+// and is not stored.
+export function classifyOrder(order: ParsedOrder): KeptOrder | null {
   const lines = order.lineItems
-    .map((line) => classifyLine(line, bundleDiscountNames))
-    .filter((line): line is QualifyingLine => line !== null);
+    .map(keepLine)
+    .filter((line): line is KeptLine => line !== null);
   if (lines.length === 0) return null;
 
   return {
@@ -89,6 +68,11 @@ export function classifyOrder(
     cancelledAt: order.cancelledAt ? new Date(order.cancelledAt) : null,
     currency: order.currencyCode,
     shopifyUpdatedAt: new Date(order.updatedAt),
+    refunds: order.refunds.map((refund) => ({
+      refundId: refund.id,
+      refundedAt: new Date(refund.createdAt),
+      totalRefunded: toMoney(refund.totalRefunded),
+    })),
     lines,
   };
 }

@@ -19,7 +19,7 @@ export function useSaveSettingsMutation() {
         method: "PUT",
         body: JSON.stringify({ bundleDiscountNames }),
       }),
-    // A new list reloads every store: every cached figure is out of date.
+    // Reports apply the list when they are read: every cached figure is out of date.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: upsellStatsKeys.all }),
   });
 }

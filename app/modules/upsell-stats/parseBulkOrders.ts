@@ -14,6 +14,11 @@ export function buildOrdersBulkQuery(searchQuery: string): string {
           updatedAt
           cancelledAt
           currencyCode
+          refunds {
+            id
+            createdAt
+            totalRefundedSet { shopMoney { amount } }
+          }
           lineItems(first: 250) {
             edges {
               node {
@@ -90,6 +95,17 @@ function toOrder(row: any): ParsedOrder {
     updatedAt: row.updatedAt,
     cancelledAt: row.cancelledAt ?? null,
     currencyCode: row.currencyCode,
+    // A plain list on the order row, not a connection: it arrives inline.
+    refunds: (row.refunds ?? []).map((refund: any) => {
+      if (!refund?.id || !refund.createdAt) {
+        throw new Error(`Bulk result has a refund without required fields on ${row.id}`);
+      }
+      return {
+        id: String(refund.id),
+        createdAt: refund.createdAt,
+        totalRefunded: toNumber(refund.totalRefundedSet?.shopMoney?.amount),
+      };
+    }),
     lineItems: [],
   };
 }

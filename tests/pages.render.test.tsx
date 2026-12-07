@@ -61,7 +61,8 @@ const report: ShopReportView = {
         currency: "EUR",
         revenue: 43,
         revenueUsd: 47.3,
-        hasSlider: true,
+        refundedTotal: 0,
+      hasSlider: true,
         bundleDiscounts: ["ARTDUO"],
         lines: [
           {

@@ -23,6 +23,13 @@ export type ParsedLineItem = {
   customAttributes: Array<{ key: string; value: string }>;
 };
 
+export type ParsedRefund = {
+  id: string;
+  createdAt: string;
+  // Money returned for the whole order by this refund.
+  totalRefunded: number;
+};
+
 export type ParsedOrder = {
   id: string;
   name: string;
@@ -30,30 +37,33 @@ export type ParsedOrder = {
   updatedAt: string;
   cancelledAt: string | null;
   currencyCode: string;
+  refunds: ParsedRefund[];
   lineItems: ParsedLineItem[];
 };
 
-export type QualifyingLine = {
+// What is stored of a line. Money: decimal strings with two places, ready
+// for a numeric column.
+export type KeptLine = {
   lineItemId: string;
   title: string;
   sku: string | null;
   variantId: string | null;
   quantity: number;
   currentQuantity: number;
-  // Decimal strings with two places, ready for a numeric column.
   originalTotal: string;
-  discountTotal: string;
   isCartUpsell: boolean;
-  bundleDiscounts: string[];
-  discountNames: string[];
+  // One entry per discount name on the line (normalized; '' when Shopify
+  // gives none), amounts of the same name summed.
+  discounts: Array<{ name: string; amount: string }>;
 };
 
-export type QualifyingOrder = {
+export type KeptOrder = {
   orderId: string;
   name: string;
   orderedAt: Date;
   cancelledAt: Date | null;
   currency: string;
   shopifyUpdatedAt: Date;
-  lines: QualifyingLine[];
+  refunds: Array<{ refundId: string; refundedAt: Date; totalRefunded: string }>;
+  lines: KeptLine[];
 };

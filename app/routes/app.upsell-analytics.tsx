@@ -221,7 +221,9 @@ export default function UpsellAnalytics() {
               <Text as="p" tone="subdued" variant="bodySm">
                 Counts line items added by the cart slider and line items with a bundle
                 discount. Revenue is net of every discount on the line and of refunded
-                quantity. Days are in the store's timezone
+                quantity. "Order refunds" is all money refunded on the order, shown for
+                reference: Shopify does not split it by item, so a refund of money
+                without items is not subtracted. Days are in the store's timezone
                 {shop.ianaTimezone ? ` (${shop.ianaTimezone})` : ""}.
                 {mode === "usd"
                   ? ` USD at the exchange rate of each order's day${data.fxDay ? ` (rates up to ${data.fxDay})` : ""}.`
@@ -330,9 +332,16 @@ export default function UpsellAnalytics() {
                     </BlockStack>
                   </IndexTable.Cell>
                   <IndexTable.Cell>
-                    <Text as="span" alignment="end" numeric>
-                      {orderRevenue(order, mode)}
-                    </Text>
+                    <BlockStack gap="050" inlineAlign="end">
+                      <Text as="span" alignment="end" numeric>
+                        {orderRevenue(order, mode)}
+                      </Text>
+                      {order.refundedTotal > 0 && (
+                        <Text as="span" alignment="end" tone="subdued" variant="bodySm">
+                          order refunds: {formatMoney(order.refundedTotal, order.currency)}
+                        </Text>
+                      )}
+                    </BlockStack>
                   </IndexTable.Cell>
                 </IndexTable.Row>
               ))}
