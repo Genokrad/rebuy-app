@@ -8,7 +8,7 @@ export const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL);
 export async function resetStatistics(): Promise<void> {
   assertTestDatabase(process.env.DATABASE_URL ?? "");
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "UpsellOrderLine", "UpsellOrder", "UpsellSyncRun", "BundleDiscountName", "Shop" CASCADE',
+    'TRUNCATE "UpsellOrderLine", "UpsellOrder", "UpsellSyncRun", "BundleDiscountName", "FxRate", "Shop" CASCADE',
   );
   await prisma.bundleDiscountName.createMany({
     data: ["ARTDUO", "GYMDUO", "JUNGLEDUO", "KISSENDUO", "CUSHIONDUO"].map(
