@@ -14,6 +14,7 @@ export function buildOrdersBulkQuery(searchQuery: string): string {
           updatedAt
           cancelledAt
           currencyCode
+          refundDiscrepancySet { shopMoney { amount } }
           refunds {
             id
             createdAt
@@ -95,6 +96,7 @@ function toOrder(row: any): ParsedOrder {
     updatedAt: row.updatedAt,
     cancelledAt: row.cancelledAt ?? null,
     currencyCode: row.currencyCode,
+    refundDiscrepancy: toNumber(row.refundDiscrepancySet?.shopMoney?.amount),
     // A plain list on the order row, not a connection: it arrives inline.
     refunds: (row.refunds ?? []).map((refund: any) => {
       if (!refund?.id || !refund.createdAt) {

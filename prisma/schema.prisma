@@ -259,16 +259,24 @@ model Shop {
 // when the report is read (reports.server.ts), so nothing stored depends on
 // the bundle discount list.
 model UpsellOrder {
-  shop             String
-  orderId          String // gid://shopify/Order/…
-  name             String
+  shop              String
+  orderId           String // gid://shopify/Order/…
+  name              String
   // When the order was placed (Shopify), not when we collected it.
-  orderedAt        DateTime  @db.Timestamptz(3)
-  cancelledAt      DateTime? @db.Timestamptz(3)
+  orderedAt         DateTime  @db.Timestamptz(3)
+  cancelledAt       DateTime? @db.Timestamptz(3)
   // Shop currency: the currency of every amount on the order's rows.
-  currency         String    @db.VarChar(3)
+  currency          String    @db.VarChar(3)
   // Shopify's own version of the order; a run never overwrites a newer one.
-  shopifyUpdatedAt DateTime  @db.Timestamptz(3)
+  shopifyUpdatedAt  DateTime  @db.Timestamptz(3)
+  // Net value of ALL the order's line items (also those not stored), by the
+  // same formula as a line's net revenue: price minus discounts, for the
+  // quantity left. Computed by the collector while it still sees every line.
+  itemsNetTotal     Decimal   @db.Decimal(18, 2)
+  // Shopify refundDiscrepancySet: suggested minus actual refund amount over
+  // all refunds of the order. Negative = the customer was refunded more than
+  // the returned items and shipping were worth (a refund of money alone).
+  refundDiscrepancy Decimal   @db.Decimal(18, 2)
 
   shopRef Shop              @relation(fields: [shop], references: [shop])
   lines   UpsellOrderLine[]
@@ -323,9 +331,9 @@ model UpsellLineDiscount {
 
 // A refund on a stored order, as Shopify reports it: money returned for the
 // whole order (any of its items, shipping, adjustments), in shop currency.
-// Shopify gives no per-line split in a bulk query, so reports show this next
-// to the order and do not subtract it; refunded items are already out of net
-// revenue through UpsellOrderLine.currentQuantity.
+// Reports show it next to the order. It is not what they subtract: refunded
+// items leave net revenue through UpsellOrderLine.currentQuantity, money
+// refunded beyond that through UpsellOrder.refundDiscrepancy.
 model UpsellRefund {
   shop          String
   orderId       String

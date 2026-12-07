@@ -39,16 +39,20 @@ async function storeKeptOrder(shop: string, order: KeptOrder): Promise<void> {
     // Never overwrite a newer version of the order with an older one.
     const written = await transaction.$queryRaw<Array<{ orderId: string }>>`
       INSERT INTO "UpsellOrder"
-        ("shop", "orderId", "name", "orderedAt", "cancelledAt", "currency", "shopifyUpdatedAt")
+        ("shop", "orderId", "name", "orderedAt", "cancelledAt", "currency", "shopifyUpdatedAt",
+         "itemsNetTotal", "refundDiscrepancy")
       VALUES
         (${shop}, ${orderId}, ${order.name}, ${order.orderedAt},
-         ${order.cancelledAt}, ${order.currency}, ${order.shopifyUpdatedAt})
+         ${order.cancelledAt}, ${order.currency}, ${order.shopifyUpdatedAt},
+         ${order.itemsNetTotal}::numeric, ${order.refundDiscrepancy}::numeric)
       ON CONFLICT ("shop", "orderId") DO UPDATE SET
         "name" = EXCLUDED."name",
         "orderedAt" = EXCLUDED."orderedAt",
         "cancelledAt" = EXCLUDED."cancelledAt",
         "currency" = EXCLUDED."currency",
-        "shopifyUpdatedAt" = EXCLUDED."shopifyUpdatedAt"
+        "shopifyUpdatedAt" = EXCLUDED."shopifyUpdatedAt",
+        "itemsNetTotal" = EXCLUDED."itemsNetTotal",
+        "refundDiscrepancy" = EXCLUDED."refundDiscrepancy"
       WHERE "UpsellOrder"."shopifyUpdatedAt" <= EXCLUDED."shopifyUpdatedAt"
       RETURNING "orderId"
     `;

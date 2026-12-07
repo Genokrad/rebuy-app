@@ -28,6 +28,7 @@ function order(lineItems: ParsedLineItem[]): ParsedOrder {
     updatedAt: "2026-02-16T08:00:00Z",
     cancelledAt: null,
     currencyCode: "EUR",
+    refundDiscrepancy: 0,
     refunds: [],
     lineItems,
   };
@@ -139,5 +140,25 @@ describe("classifyOrder", () => {
     );
     expect(result?.lines[0].originalTotal).toBe("0.30");
     expect(result?.lines[0].discounts).toEqual([{ name: "A", amount: "0.30" }]);
+  });
+
+  it("totals the net value of every line, kept or not, and keeps the discrepancy", () => {
+    const parsed = order([
+      // Kept: 40 − 4 = 36, one of two left → 18.
+      line({
+        customAttributes: sliderAttribute,
+        originalTotal: 40,
+        quantity: 2,
+        currentQuantity: 1,
+        discountAllocations: [{ amount: 4, name: "SALE" }],
+      }),
+      // Not kept, still part of the order: 62.
+      line({ id: "gid://shopify/LineItem/2", originalTotal: 62 }),
+    ]);
+    parsed.refundDiscrepancy = -8;
+    expect(classifyOrder(parsed)).toMatchObject({
+      itemsNetTotal: "80.00",
+      refundDiscrepancy: "-8.00",
+    });
   });
 });

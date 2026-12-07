@@ -37,6 +37,9 @@ export type ParsedOrder = {
   updatedAt: string;
   cancelledAt: string | null;
   currencyCode: string;
+  // Suggested minus actual refund amount over all refunds of the order;
+  // negative when the customer got more than the returned items were worth.
+  refundDiscrepancy: number;
   refunds: ParsedRefund[];
   lineItems: ParsedLineItem[];
 };
@@ -64,6 +67,9 @@ export type KeptOrder = {
   cancelledAt: Date | null;
   currency: string;
   shopifyUpdatedAt: Date;
+  // Net value of every line item of the order, kept or not.
+  itemsNetTotal: string;
+  refundDiscrepancy: string;
   refunds: Array<{ refundId: string; refundedAt: Date; totalRefunded: string }>;
   lines: KeptLine[];
 };

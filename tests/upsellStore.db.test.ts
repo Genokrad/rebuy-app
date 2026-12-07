@@ -34,6 +34,7 @@ function order(id: number, overrides: Partial<ParsedOrder> = {}): ParsedOrder {
     updatedAt: "2026-02-16T08:00:00Z",
     cancelledAt: null,
     currencyCode: "EUR",
+    refundDiscrepancy: 0,
     refunds: [],
     lineItems: [line(id * 10)],
     ...overrides,

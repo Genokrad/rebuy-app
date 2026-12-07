@@ -24,6 +24,18 @@ function toMoney(amount: number): string {
   return (Math.round(amount * 100) / 100).toFixed(2);
 }
 
+// Net value of a line as Shopify reports it now: price minus every discount,
+// for the quantity left after refunds and order edits. The same formula as
+// NET_REVENUE_SQL in reports.server.ts, here only to total a whole order.
+function lineNet(line: ParsedLineItem): number {
+  if (line.quantity <= 0) return 0;
+  const discounts = line.discountAllocations.reduce(
+    (sum, allocation) => sum + allocation.amount,
+    0,
+  );
+  return ((line.originalTotal - discounts) * line.currentQuantity) / line.quantity;
+}
+
 function keepLine(line: ParsedLineItem): KeptLine | null {
   const isCartUpsell = isCartUpsellLine(line);
   if (!isCartUpsell && line.discountAllocations.length === 0) return null;
@@ -68,6 +80,10 @@ export function classifyOrder(order: ParsedOrder): KeptOrder | null {
     cancelledAt: order.cancelledAt ? new Date(order.cancelledAt) : null,
     currency: order.currencyCode,
     shopifyUpdatedAt: new Date(order.updatedAt),
+    itemsNetTotal: toMoney(
+      Math.max(0, order.lineItems.reduce((sum, line) => sum + lineNet(line), 0)),
+    ),
+    refundDiscrepancy: toMoney(order.refundDiscrepancy),
     refunds: order.refunds.map((refund) => ({
       refundId: refund.id,
       refundedAt: new Date(refund.createdAt),
