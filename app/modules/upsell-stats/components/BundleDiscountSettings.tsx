@@ -47,7 +47,12 @@ export function BundleDiscountSettings() {
               {name}
             </Tag>
           ))}
-          {names.length === 0 && (
+          {settings.isPending && (
+            <Text as="span" tone="subdued">
+              Loading…
+            </Text>
+          )}
+          {!settings.isPending && names.length === 0 && (
             <Text as="span" tone="subdued">
               No bundle discounts: only cart slider sales are counted.
             </Text>
@@ -64,7 +69,7 @@ export function BundleDiscountSettings() {
               autoComplete="off"
             />
           </div>
-          <Button onClick={add} disabled={!newName.trim()}>
+          <Button onClick={add} disabled={!newName.trim() || !settings.data}>
             Add
           </Button>
         </InlineStack>

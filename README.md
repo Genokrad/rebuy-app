@@ -223,3 +223,90 @@ Shopify:
 Internationalization:
 
 - [Internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
+
+## Database (Postgres)
+
+The app uses Postgres through Prisma (`DATABASE_URL`). Schema changes are
+plain SQL migrations in `prisma/migrations`, applied by
+`npx prisma migrate deploy` — on Fly as the release command before each
+deploy (`fly.toml`).
+
+Local setup:
+
+```sh
+createdb rebuy_dev && createdb rebuy_test
+# .env (not committed)
+DATABASE_URL="postgresql://<user>@localhost:5432/rebuy_dev"
+TEST_DATABASE_URL="postgresql://<user>@localhost:5432/rebuy_test"
+npx prisma migrate deploy
+```
+
+New migration: edit `prisma/schema.prisma`, then
+
+```sh
+npx prisma migrate diff --from-migrations prisma/migrations \
+  --to-schema-datamodel prisma/schema.prisma \
+  --shadow-database-url postgresql://<user>@localhost:5432/rebuy_shadow \
+  --script > prisma/migrations/<timestamp>_<name>/migration.sql
+```
+
+and add by hand what Prisma cannot express (CHECK constraints, data
+backfills). Do not use `prisma migrate dev` / `db push` on shared databases.
+
+### Moving production from SQLite (one time)
+
+The app used SQLite on a Fly volume with Litestream. To move:
+
+1. Create a Fly Postgres and attach it to the app (sets the `DATABASE_URL`
+   secret). The running release ignores it.
+2. Copy the SQLite file from the machine: `fly ssh sftp get /data/dev.sqlite`.
+3. Create the schema and copy the data from a workstation (Node >= 22.5),
+   with the database reachable through `fly proxy`:
+   ```sh
+   DATABASE_URL=postgresql://… npx prisma migrate deploy
+   SQLITE_PATH=./dev.sqlite DATABASE_URL=postgresql://… node scripts/sqlite-to-postgres.mjs
+   ```
+   The script prints row counts per table and can be run again (existing
+   rows are skipped).
+4. Deploy this version. Anything written to SQLite between step 2 and the
+   deploy (a new install, a widget edit) is not carried over; repeat steps
+   2–3 after the deploy if needed — the volume stays mounted for that.
+5. When everything is confirmed, remove `[[mounts]]` from `fly.toml`.
+
+## Cart sales statistics
+
+`Upsell Analytics` and `Upsell Analytics: all stores` read only the database.
+A background job inside the web process (`app/background.server.ts`) fills it:
+
+- every hour, for each connected store, one Shopify bulk query for the orders
+  changed since the store's watermark (the last 60 days on a first load —
+  the reach of the `read_orders` scope). Kept are line items added by the
+  theme's cart slider (hidden property `_source = cart_upsell`) and line
+  items carrying a bundle discount (the list is edited on the page);
+- every six hours, exchange rates against EUR (open.er-api.com, the ECB as a
+  fallback and for the last 90 days). USD figures use the rate of each
+  order's day.
+
+Stores are called with their stored offline session; a store whose token
+Shopify refuses is marked disconnected until the app is opened in it again.
+
+Environment:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BACKGROUND_JOBS` | on | `off` runs no background jobs in this process |
+| `UPSELL_SYNC_INTERVAL_MINUTES` | `60` | How often cart sales are collected |
+
+The app must run on a single machine that never stops (`fly.toml`): jobs do
+not run on a stopped machine, and a second machine would start competing
+bulk queries.
+
+Code: `app/modules/upsell-stats` (collector, reports, pages' queries and
+components), `app/modules/fx-rates`, `app/modules/shops`. API:
+`/api/upsell-stats/{summary,orders,settings,sync}`.
+
+## Tests
+
+`npm test`. Tests named `*.db.test.ts` run against the Postgres in
+`TEST_DATABASE_URL` (the name must end with `_test`; tables are truncated)
+and are skipped without it.
