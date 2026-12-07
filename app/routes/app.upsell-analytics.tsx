@@ -259,9 +259,13 @@ export default function UpsellAnalytics() {
         <Layout.Section>
           <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
             <StatCard
-              title="Revenue"
+              title={request.filter.kind === "all" ? "Total: slider + bundles" : "Total"}
               value={figure(totals, mode, (row) => row.revenue, (row) => row.revenueUsd)}
-              hint={request.filter.kind === "all" ? "Slider and bundles, each line once" : undefined}
+              hint={
+                request.filter.kind === "all"
+                  ? "An item that is both is counted once"
+                  : undefined
+              }
             />
             <StatCard title="Orders" value={String(ordersCount)} />
             <StatCard

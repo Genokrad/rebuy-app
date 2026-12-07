@@ -187,8 +187,8 @@ export default function UpsellSummary() {
               headings={[
                 "Store",
                 "Orders",
-                "Revenue, store currency",
-                "Revenue, USD",
+                "Total, store currency",
+                "Total (slider + bundles), USD",
                 "Cart slider, USD",
                 "Bundles, USD",
                 "Data up to",
