@@ -198,6 +198,7 @@ describe.skipIf(!hasTestDatabase)("removeOrdersMissingFromShopify", () => {
     const removed = await removeOrdersMissingFromShopify(
       SHOP,
       new Date("2026-02-01T00:00:00Z"),
+      new Date("2026-03-01T00:00:00Z"),
       [3n],
     );
 
@@ -208,8 +209,48 @@ describe.skipIf(!hasTestDatabase)("removeOrdersMissingFromShopify", () => {
   it("removes everything since the bound when Shopify returned no order", async () => {
     await storeOrders(SHOP, [order(2, { createdAt: "2026-02-10T00:00:00Z" })]);
     expect(
-      await removeOrdersMissingFromShopify(SHOP, new Date("2026-02-01T00:00:00Z"), []),
+      await removeOrdersMissingFromShopify(
+        SHOP,
+        new Date("2026-02-01T00:00:00Z"),
+        new Date("2026-03-01T00:00:00Z"),
+        [],
+      ),
     ).toBe(1);
+  });
+
+  it("leaves an order placed after the read started", async () => {
+    // Stored by another run while this read was going: absent from its
+    // result, and still in Shopify.
+    await storeOrders(SHOP, [order(2, { createdAt: "2026-03-01T00:00:05Z" })]);
+    expect(
+      await removeOrdersMissingFromShopify(
+        SHOP,
+        new Date("2026-02-01T00:00:00Z"),
+        new Date("2026-03-01T00:00:00Z"),
+        [],
+      ),
+    ).toBe(0);
+    expect(await prisma.upsellOrder.count()).toBe(1);
+  });
+
+  it("refuses to remove a large share of what is stored", async () => {
+    const orders = Array.from({ length: 30 }, (_, index) =>
+      order(index + 1, { createdAt: "2026-02-10T00:00:00Z" }),
+    );
+    await storeOrders(SHOP, orders);
+    const read = (seen: bigint[]) =>
+      removeOrdersMissingFromShopify(
+        SHOP,
+        new Date("2026-02-01T00:00:00Z"),
+        new Date("2026-03-01T00:00:00Z"),
+        seen,
+      );
+
+    // Shopify answered with nothing at all: 30 of 30 would go.
+    await expect(read([])).rejects.toThrow(/no trace of 30 of 30 stored orders/);
+    expect(await prisma.upsellOrder.count()).toBe(30);
+    // A few missing orders are a deletion in Shopify.
+    expect(await read(Array.from({ length: 27 }, (_, index) => BigInt(index + 1)))).toBe(3);
   });
 });
 
@@ -234,5 +275,16 @@ describe.skipIf(!hasTestDatabase)("bundle discount names", () => {
     expect(await loadBundleDiscountNames()).toEqual(["ARTDUO", "NEWDUO"]);
     const shop = await prisma.shop.findUniqueOrThrow({ where: { shop: SHOP } });
     expect(shop.upsellSyncedUntil).toEqual(syncedUntil);
+  });
+
+  it("ends as one of two lists saved at the same time, never a mix", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await Promise.all([
+        replaceBundleDiscountNames(["A1", "A2", "A3"]),
+        replaceBundleDiscountNames(["B1", "B2"]),
+      ]);
+      const names = (await loadBundleDiscountNames()).join(",");
+      expect(["A1,A2,A3", "B1,B2"]).toContain(names);
+    }
   });
 });

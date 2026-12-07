@@ -25,6 +25,8 @@ const orderRow = (id: number) => ({
   updatedAt: "2026-02-16T08:00:00Z",
   cancelledAt: null,
   currencyCode: "EUR",
+  refundDiscrepancySet: { shopMoney: { amount: "0.0" } },
+  refunds: [],
 });
 
 const lineRow = (orderId: number, id: number, extra: object = {}) => ({
@@ -137,6 +139,7 @@ describe("parseBulkOrders", () => {
         updatedAt: "2026-03-02T10:00:00Z",
         cancelledAt: null,
         currencyCode: "EUR",
+        refundDiscrepancySet: { shopMoney: { amount: "-2.50" } },
         refunds: [
           {
             id: "gid://shopify/Refund/5",
@@ -149,5 +152,18 @@ describe("parseBulkOrders", () => {
     expect(order.refunds).toEqual([
       { id: "gid://shopify/Refund/5", createdAt: "2026-03-02T09:00:00Z", totalRefunded: 12.5 },
     ]);
+    expect(order.refundDiscrepancy).toBe(-2.5);
+  });
+
+  it("fails on money that is missing or not a number instead of reading it as zero", async () => {
+    await expect(
+      parse([orderRow(1), lineRow(1, 11, { originalTotalSet: { shopMoney: { amount: "n/a" } } })]),
+    ).rejects.toThrow(/no valid line price/);
+    await expect(
+      parse([orderRow(1), lineRow(1, 11, { originalTotalSet: null })]),
+    ).rejects.toThrow(/no valid line price/);
+    await expect(
+      parse([{ ...orderRow(1), refundDiscrepancySet: undefined }]),
+    ).rejects.toThrow(/no valid refund discrepancy/);
   });
 });

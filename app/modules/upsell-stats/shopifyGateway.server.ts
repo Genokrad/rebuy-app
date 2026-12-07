@@ -58,6 +58,10 @@ const BULK_STATUS_QUERY = `#graphql
 const POLL_INTERVAL_MS = 3_000;
 // A first load of a large store takes minutes; an hourly delta, seconds.
 const BULK_TIMEOUT_MS = 30 * 60 * 1000;
+// No call may wait forever: a run that hangs keeps its store's run open and
+// holds up the sweep of every store behind it.
+const REQUEST_TIMEOUT_MS = 60 * 1000;
+const DOWNLOAD_TIMEOUT_MS = 20 * 60 * 1000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Why Shopify will keep refusing this store, or null when the error is
@@ -88,7 +92,10 @@ async function query(
 ): Promise<any> {
   let body: any;
   try {
-    const response = await admin.graphql(document, { variables });
+    const response = await admin.graphql(document, {
+      variables,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     body = await response.json();
   } catch (error) {
     const refusal = permanentRefusal(error);
@@ -139,7 +146,8 @@ async function waitForBulkResult(
 }
 
 async function* readLines(url: string): AsyncGenerator<string> {
-  const response = await fetch(url);
+  // The signal also ends a download that stalls halfway.
+  const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   if (!response.ok || !response.body) {
     throw new Error(`Failed to download bulk result: HTTP ${response.status}`);
   }

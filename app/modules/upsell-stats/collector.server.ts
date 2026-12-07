@@ -109,7 +109,7 @@ async function collect(
   // Only after the whole result was read: a failed or cut download throws
   // above and removes nothing.
   const ordersRemoved = isFullRead
-    ? await removeOrdersMissingFromShopify(shop, since, seenOrderIds)
+    ? await removeOrdersMissingFromShopify(shop, since, now, seenOrderIds)
     : null;
 
   // Everything Shopify changed before this run started has been stored.

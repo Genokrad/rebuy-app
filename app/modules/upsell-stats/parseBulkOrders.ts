@@ -49,14 +49,20 @@ export function buildOrdersBulkQuery(searchQuery: string): string {
   }`;
 }
 
-function toNumber(amount: unknown): number {
-  const parsed = Number(amount);
-  return Number.isFinite(parsed) ? parsed : 0;
+// Shopify sends money as decimal strings and quantities as numbers. A value
+// that is missing or not a number fails the run: writing 0 instead would be
+// a wrong figure that looks like a right one.
+function toNumber(value: unknown, what: string): number {
+  const parsed = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isFinite(parsed)) {
+    throw new Error(`Bulk result has no valid ${what}: ${JSON.stringify(value)}`);
+  }
+  return parsed;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function toLineItem(row: any): ParsedLineItem {
-  const quantity = toNumber(row.quantity);
+  const quantity = toNumber(row.quantity, "line quantity");
   return {
     id: String(row.id),
     title: row.title ?? "",
@@ -67,11 +73,11 @@ function toLineItem(row: any): ParsedLineItem {
     currentQuantity:
       row.currentQuantity === undefined || row.currentQuantity === null
         ? quantity
-        : toNumber(row.currentQuantity),
-    originalTotal: toNumber(row.originalTotalSet?.shopMoney?.amount),
+        : toNumber(row.currentQuantity, "line current quantity"),
+    originalTotal: toNumber(row.originalTotalSet?.shopMoney?.amount, "line price"),
     discountAllocations: (row.discountAllocations ?? []).map(
       (allocation: any) => ({
-        amount: toNumber(allocation.allocatedAmountSet?.shopMoney?.amount),
+        amount: toNumber(allocation.allocatedAmountSet?.shopMoney?.amount, "discount amount"),
         name:
           allocation.discountApplication?.code ??
           allocation.discountApplication?.title ??
@@ -96,7 +102,7 @@ function toOrder(row: any): ParsedOrder {
     updatedAt: row.updatedAt,
     cancelledAt: row.cancelledAt ?? null,
     currencyCode: row.currencyCode,
-    refundDiscrepancy: toNumber(row.refundDiscrepancySet?.shopMoney?.amount),
+    refundDiscrepancy: toNumber(row.refundDiscrepancySet?.shopMoney?.amount, "refund discrepancy"),
     // A plain list on the order row, not a connection: it arrives inline.
     refunds: (row.refunds ?? []).map((refund: any) => {
       if (!refund?.id || !refund.createdAt) {
@@ -105,7 +111,7 @@ function toOrder(row: any): ParsedOrder {
       return {
         id: String(refund.id),
         createdAt: refund.createdAt,
-        totalRefunded: toNumber(refund.totalRefundedSet?.shopMoney?.amount),
+        totalRefunded: toNumber(refund.totalRefundedSet?.shopMoney?.amount, "refund total"),
       };
     }),
     lineItems: [],
