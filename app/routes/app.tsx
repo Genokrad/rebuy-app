@@ -3,9 +3,12 @@ import { Link, Outlet, useLoaderData, useRouteError } from "@remix-run/react";
 import { boundary } from "@shopify/shopify-app-remix/server";
 import { AppProvider } from "@shopify/shopify-app-remix/react";
 import { NavMenu } from "@shopify/app-bridge-react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
 
 import { authenticate } from "../shopify.server";
+import { createQueryClient } from "../utils/createQueryClient";
 import { registerShop } from "../modules/shops/shops.server";
 
 export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
@@ -23,6 +26,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export default function App() {
   const { apiKey } = useLoaderData<typeof loader>();
+  // One client per app instance (never shared between server requests).
+  const [queryClient] = useState(createQueryClient);
 
   return (
     <AppProvider isEmbeddedApp apiKey={apiKey}>
@@ -34,8 +39,11 @@ export default function App() {
         <Link to="/app/analytics">Analytics</Link>
         <Link to="/app/products-analytics">Products Analytics</Link>
         <Link to="/app/upsell-analytics">Upsell Analytics</Link>
+        <Link to="/app/upsell-summary">Upsell Analytics: all stores</Link>
       </NavMenu>
-      <Outlet />
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+      </QueryClientProvider>
     </AppProvider>
   );
 }
