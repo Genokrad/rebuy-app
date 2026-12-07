@@ -45,7 +45,7 @@ async function storedLines() {
   const rows = await prisma.upsellOrderLine.findMany({
     orderBy: [{ orderId: "asc" }, { lineItemId: "asc" }],
   });
-  return rows.map((row) => `${row.orderId.split("/").pop()}:${row.lineItemId.split("/").pop()}`);
+  return rows.map((row) => `${row.orderId}:${row.lineItemId}`);
 }
 
 describe.skipIf(!hasTestDatabase)("storeOrders", () => {
@@ -89,7 +89,7 @@ describe.skipIf(!hasTestDatabase)("storeOrders", () => {
     );
     expect(await storedLines()).toEqual(["1:11", "1:12"]);
     const refunded = await prisma.upsellOrderLine.findFirstOrThrow({
-      where: { lineItemId: "gid://shopify/LineItem/11" },
+      where: { lineItemId: 11n },
     });
     expect(refunded.currentQuantity).toBe(0);
     const stored = await prisma.upsellOrder.findFirstOrThrow();
@@ -198,7 +198,7 @@ describe.skipIf(!hasTestDatabase)("removeOrdersMissingFromShopify", () => {
     const removed = await removeOrdersMissingFromShopify(
       SHOP,
       new Date("2026-02-01T00:00:00Z"),
-      ["gid://shopify/Order/3"],
+      [3n],
     );
 
     expect(removed).toBe(1);

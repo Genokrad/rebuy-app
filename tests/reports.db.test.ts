@@ -41,7 +41,7 @@ async function addOrder(
     refundDiscrepancy?: string;
   } = {},
 ) {
-  const orderId = `gid://shopify/Order/${id}`;
+  const orderId = BigInt(id);
   await prisma.upsellOrder.create({
     data: {
       shop,
@@ -55,7 +55,7 @@ async function addOrder(
       refundDiscrepancy: extra.refundDiscrepancy ?? "0",
       lines: {
         create: lines.map((line) => ({
-          lineItemId: `gid://shopify/LineItem/${line.id}`,
+          lineItemId: BigInt(line.id),
           title: `Item ${line.id}`,
           quantity: line.quantity ?? 1,
           currentQuantity: line.currentQuantity ?? line.quantity ?? 1,
@@ -293,8 +293,8 @@ describe.skipIf(!hasTestDatabase)("reports", () => {
     await prisma.upsellRefund.createMany({
       data: [5, 2.5].map((total, index) => ({
         shop: BERLIN,
-        orderId: "gid://shopify/Order/1",
-        refundId: `gid://shopify/Refund/${index}`,
+        orderId: 1n,
+        refundId: BigInt(index),
         refundedAt: new Date("2026-03-12T12:00:00Z"),
         totalRefunded: total,
       })),

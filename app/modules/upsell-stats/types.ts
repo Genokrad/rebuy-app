@@ -44,13 +44,13 @@ export type ParsedOrder = {
   lineItems: ParsedLineItem[];
 };
 
-// What is stored of a line. Money: decimal strings with two places, ready
+// What is stored of a line. Ids: the number of the Shopify gid. Money: decimal strings with two places, ready
 // for a numeric column.
 export type KeptLine = {
-  lineItemId: string;
+  lineItemId: bigint;
   title: string;
   sku: string | null;
-  variantId: string | null;
+  variantId: bigint | null;
   quantity: number;
   currentQuantity: number;
   originalTotal: string;
@@ -61,7 +61,7 @@ export type KeptLine = {
 };
 
 export type KeptOrder = {
-  orderId: string;
+  orderId: bigint;
   name: string;
   orderedAt: Date;
   cancelledAt: Date | null;
@@ -70,6 +70,6 @@ export type KeptOrder = {
   // Net value of every line item of the order, kept or not.
   itemsNetTotal: string;
   refundDiscrepancy: string;
-  refunds: Array<{ refundId: string; refundedAt: Date; totalRefunded: string }>;
+  refunds: Array<{ refundId: bigint; refundedAt: Date; totalRefunded: string }>;
   lines: KeptLine[];
 };

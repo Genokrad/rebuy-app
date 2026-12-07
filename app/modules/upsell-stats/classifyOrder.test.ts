@@ -53,7 +53,7 @@ describe("classifyOrder", () => {
     );
     expect(result?.lines).toEqual([
       expect.objectContaining({
-        lineItemId: "gid://shopify/LineItem/2",
+        lineItemId: 2n,
         isCartUpsell: true,
         originalTotal: "10.00",
         discounts: [],
@@ -109,7 +109,7 @@ describe("classifyOrder", () => {
       { id: "gid://shopify/Refund/7", createdAt: "2026-02-16T09:00:00Z", totalRefunded: 4.5 },
     ];
     expect(classifyOrder(parsed)).toMatchObject({
-      orderId: "gid://shopify/Order/1",
+      orderId: 1n,
       name: "#1001",
       currency: "EUR",
       orderedAt: new Date("2026-02-15T10:23:00Z"),
@@ -117,7 +117,7 @@ describe("classifyOrder", () => {
       shopifyUpdatedAt: new Date("2026-02-16T08:00:00Z"),
       refunds: [
         {
-          refundId: "gid://shopify/Refund/7",
+          refundId: 7n,
           refundedAt: new Date("2026-02-16T09:00:00Z"),
           totalRefunded: "4.50",
         },
@@ -160,5 +160,13 @@ describe("classifyOrder", () => {
       itemsNetTotal: "80.00",
       refundDiscrepancy: "-8.00",
     });
+  });
+
+  it("stores the numbers of Shopify's ids and refuses an id of another kind", () => {
+    const result = classifyOrder(order([line({ customAttributes: sliderAttribute })]));
+    expect(result?.lines[0]).toMatchObject({ lineItemId: 1n, variantId: 1n });
+
+    const wrong = order([line({ id: "gid://shopify/Product/1", customAttributes: sliderAttribute })]);
+    expect(() => classifyOrder(wrong)).toThrow('Expected a Shopify LineItem id, got "gid://shopify/Product/1"');
   });
 });
