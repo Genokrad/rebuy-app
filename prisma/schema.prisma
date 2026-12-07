@@ -393,3 +393,24 @@ model FxRate {
 
   @@id([currency, day])
 }
+
+// TEMPORARY safety net for the first weeks on Postgres and the background
+// collector: every error the app notices is written here with everything
+// known about it (app/modules/error-log). Read on the "Error log" page.
+// To be removed, with its writers, once the app has run clean.
+model ErrorLog {
+  id         String   @id @default(cuid())
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+  // Where it was noticed: collector, background, fx-rates, route, process,
+  // client:<what>.
+  source     String
+  // The store it concerns, when known. Not a foreign key: an error can
+  // name a store that is not registered.
+  shop       String?
+  message    String
+  stack      String?
+  // Whatever else was known at that point (run id, request path, …).
+  context    Json?
+
+  @@index([occurredAt])
+}

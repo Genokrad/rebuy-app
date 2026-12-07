@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import prisma from "../../db.server";
+import { logError } from "../error-log/errorLog.server";
 import {
   listConnectedShops,
   markShopDisconnected,
@@ -159,6 +160,14 @@ export async function collectShop(
     return { status: "ok", ...counts };
   } catch (error) {
     const message = describeError(error);
+    await logError("collector", error, {
+      shop,
+      context: {
+        runId: run.id,
+        runStartedAt: now.toISOString(),
+        outcome: error instanceof ShopDisconnectedError ? "disconnected" : "failed",
+      },
+    });
     if (error instanceof ShopDisconnectedError) {
       await markShopDisconnected(shop, message);
       await finish({ error: message });

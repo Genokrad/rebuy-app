@@ -1,3 +1,4 @@
+import { logError, pruneErrorLog } from "./modules/error-log/errorLog.server";
 import { refreshFxRates } from "./modules/fx-rates/fxRates.server";
 import {
   closeInterruptedRuns,
@@ -28,6 +29,7 @@ function runSafely(name: string, job: () => Promise<unknown>): void {
   job().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[background] ${name} crashed: ${message}`);
+    void logError("background", error, { context: { job: name } });
   });
 }
 
@@ -59,5 +61,6 @@ export function startBackgroundJobs(): void {
     // Several times a day: a call with nothing to fetch is two small queries,
     // and a failed fetch is retried by the next call.
     ...every("fx rates", 6 * 60, () => refreshFxRates()),
+    ...every("prune error log", 24 * 60, () => pruneErrorLog()),
   );
 }

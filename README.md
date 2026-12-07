@@ -328,6 +328,17 @@ Code: `app/modules/upsell-stats` (collector, reports, pages' queries and
 components), `app/modules/fx-rates`, `app/modules/shops`. API:
 `/api/upsell-stats/{summary,orders,settings,sync}`.
 
+## Error log (temporary)
+
+While the move to Postgres and the background collector are new, every error
+the app notices is written to the `ErrorLog` table with its stack and context
+and shown on the `Error log` page: errors of any route (loader, action,
+render), of the collector and other background jobs, of the exchange rate
+refresh, uncaught errors of the process, and errors in the browser of the
+admin pages. Rows are kept 30 days. Remove the table, `app/modules/error-log`
+and the places marked `TEMPORARY (see model ErrorLog)` once the app has run
+clean.
+
 ## Tests
 
 `npm test`. Tests named `*.db.test.ts` run against the Postgres in

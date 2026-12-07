@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import prisma from "../../db.server";
+import { logError } from "../error-log/errorLog.server";
 import type { FxDayQuotes } from "./providers";
 import { fetchEcbHistory, fetchEcbToday, fetchOpenErApiToday } from "./providers";
 
@@ -80,6 +81,9 @@ export async function refreshFxRates(
 
   if (result.errors.length > 0) {
     console.warn(`[fx-rates] refresh problems: ${result.errors.join(" | ")}`);
+    await logError("fx-rates", new Error(result.errors.join(" | ")), {
+      context: { written: result.written },
+    });
   }
   if (result.written > 0) {
     console.log(`[fx-rates] stored ${result.written} rates`);

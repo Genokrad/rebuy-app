@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
 
+import { logError } from "../modules/error-log/errorLog.server";
 import { seesAllStores } from "../modules/upsell-stats/access.server";
 import { collectShop } from "../modules/upsell-stats/collector.server";
 import { isConnectedShop } from "../modules/upsell-stats/reportViews.server";
@@ -25,6 +26,7 @@ export async function action({ request }: ActionFunctionArgs) {
   // same store, so repeated clicks are harmless.
   void collectShop(shop).catch((error: unknown) => {
     console.error(`[upsell-stats] manual run for ${shop} crashed`, error);
+    void logError("collector", error, { shop, context: { trigger: "manual" } });
   });
   return Response.json({ started: true }, { status: 202 });
 }
