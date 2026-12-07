@@ -40,10 +40,11 @@ async function buildProductRelationships(
 
   const widgetProducts = await (prisma as any).widgetProduct.findMany({
     where: { widgetId },
-    orderBy: { order: "asc" },
+    // nulls first: the order SQLite used before the move to Postgres.
+    orderBy: { order: { sort: "asc", nulls: "first" } },
     include: {
       childProducts: {
-        orderBy: { order: "asc" },
+        orderBy: { order: { sort: "asc", nulls: "first" } },
         include: {
           childProduct: {
             include: {

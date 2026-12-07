@@ -24,7 +24,6 @@
     "node": "^18.20 || ^20.10 || >=21.0.0"
   },
   "dependencies": {
-    "@flydotio/litestream": "^1.0.1",
     "@prisma/client": "^6.19.1",
     "@remix-run/dev": "^2.16.1",
     "@remix-run/fs-routes": "^2.16.1",
@@ -77,8 +76,5 @@
     "minimatch": "^5.1.6",
     "vite": "^6.2.2"
   },
-  "author": "aroslavvasin",
-  "dockerfile": {
-    "litestream": true
-  }
+  "author": "aroslavvasin"
 }
