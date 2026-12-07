@@ -1,3 +1,4 @@
+import { refreshFxRates } from "./modules/fx-rates/fxRates.server";
 import {
   closeInterruptedRuns,
   runUpsellSweep,
@@ -8,6 +9,7 @@ import {
 //
 //   BACKGROUND_JOBS=off                  no jobs in this process
 //   UPSELL_SYNC_INTERVAL_MINUTES=60      how often cart sales are collected
+// Exchange rates are refreshed every six hours.
 
 const MS_PER_MINUTE = 60 * 1000;
 const FIRST_RUN_DELAY_MS = 30 * 1000;
@@ -54,5 +56,8 @@ export function startBackgroundJobs(): void {
       minutesFromEnv("UPSELL_SYNC_INTERVAL_MINUTES", 60),
       runUpsellSweep,
     ),
+    // Several times a day: a call with nothing to fetch is two small queries,
+    // and a failed fetch is retried by the next call.
+    ...every("fx rates", 6 * 60, () => refreshFxRates()),
   );
 }

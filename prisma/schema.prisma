@@ -327,3 +327,18 @@ model BundleDiscountName {
   name      String   @id
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
+
+// Daily exchange rates against one base (EUR), app-wide. A day's rows are
+// written once and never changed, so a converted report of past days stays
+// stable. Conversion X → Y on a day = amount × rate[Y] / rate[X], using the
+// latest day on or before it (app/modules/fx-rates).
+model FxRate {
+  day       DateTime @db.Date
+  currency  String   @db.VarChar(3)
+  // Units of `currency` for one EUR; EUR itself is stored with rate 1.
+  rate      Decimal  @db.Decimal(20, 8)
+  provider  String
+  fetchedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([currency, day])
+}
