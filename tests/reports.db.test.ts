@@ -191,6 +191,28 @@ describe.skipIf(!hasTestDatabase)("reports", () => {
     expect(sum).toBe((await loadTotals(FILTER, BERLIN))[0].revenue);
   });
 
+  it("narrows bundle lines to the asked discounts, in orders and totals alike", async () => {
+    await addOrder(BERLIN, 1, "2026-03-10T12:00:00Z", [
+      { id: 11, original: "10.00" },
+      { id: 12, original: "30.00", bundles: ["ARTDUO"] },
+      { id: 13, original: "50.00", bundles: ["GYMDUO"] },
+    ]);
+    await addOrder(BERLIN, 2, "2026-03-11T12:00:00Z", [
+      { id: 21, original: "70.00", bundles: ["GYMDUO"] },
+    ]);
+    const filter = { ...FILTER, onlyBundleDiscounts: ["ARTDUO"] };
+
+    const page = await loadOrdersPage(BERLIN, filter, { page: 1, sort: "orderedAt", descending: false });
+    expect(page.total).toBe(1);
+    expect(page.orders[0].revenue).toBe(40);
+    expect(page.orders[0].lines.map((line) => line.lineItemId)).toEqual([
+      "gid://shopify/LineItem/11",
+      "gid://shopify/LineItem/12",
+    ]);
+    const [totals] = await loadTotals(filter, BERLIN);
+    expect(totals).toMatchObject({ ordersCount: 1, revenue: 40, sliderRevenue: 10, bundleRevenue: 30 });
+  });
+
   it("pages and reports the total, also past the last page", async () => {
     for (let id = 1; id <= 5; id += 1) {
       await addOrder(BERLIN, id, `2026-03-0${id}T12:00:00Z`, [{ id: id * 10, original: `${id}.00` }]);

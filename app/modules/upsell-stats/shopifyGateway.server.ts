@@ -2,6 +2,8 @@ import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
+import { SessionNotFoundError } from "@shopify/shopify-app-remix/server";
+
 import type { unauthenticated as Unauthenticated } from "../../shopify.server";
 import { buildOrdersBulkQuery } from "./parseBulkOrders";
 
@@ -20,8 +22,12 @@ export type ShopifyGateway = {
   fetchOrderLines(searchQuery: string): Promise<AsyncIterable<string>>;
 };
 
-// Shopify refused the store's offline token (or there is none): only a new
-// install / admin visit can fix it.
+// Shopify gives this store the same refusal until a person acts (reinstalls
+// the app, opens it, grants access): there is no offline session, the token
+// is refused, the store is gone, or the app may not read orders. The
+// collector stops asking; opening the app in the store connects it again.
+// Everything else (network, 5xx, throttling, a frozen store, our own
+// database) is temporary and is retried by the next sweep.
 export class ShopDisconnectedError extends Error {
   constructor(message: string) {
     super(message);
@@ -54,13 +60,23 @@ const POLL_INTERVAL_MS = 3_000;
 const BULK_TIMEOUT_MS = 30 * 60 * 1000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function isUnauthorized(error: unknown): boolean {
+// Why Shopify will keep refusing this store, or null when the error is
+// temporary. The shapes are those of @shopify/shopify-api: HttpResponseError
+// carries `response.code`, GraphqlQueryError carries the GraphQL errors in
+// `body.errors.graphQLErrors`.
+export function permanentRefusal(error: unknown): string | null {
   const candidate = error as any;
-  return (
-    candidate?.response?.code === 401 ||
-    candidate?.response?.status === 401 ||
-    candidate?.status === 401
-  );
+  const httpStatus = candidate?.response?.code;
+  if (httpStatus === 401) return "Shopify refused the access token";
+  if (httpStatus === 404) return "Shopify does not know this store";
+  const graphqlErrors = candidate?.body?.errors?.graphQLErrors;
+  if (
+    Array.isArray(graphqlErrors) &&
+    graphqlErrors.some((item: any) => item?.extensions?.code === "ACCESS_DENIED")
+  ) {
+    return `Shopify denied access: ${graphqlErrors[0]?.message ?? "no details"}`;
+  }
+  return null;
 }
 
 type AdminClient = Awaited<ReturnType<typeof Unauthenticated.admin>>["admin"];
@@ -75,12 +91,15 @@ async function query(
     const response = await admin.graphql(document, { variables });
     body = await response.json();
   } catch (error) {
-    if (isUnauthorized(error)) {
-      throw new ShopDisconnectedError("Shopify refused the access token");
-    }
+    const refusal = permanentRefusal(error);
+    if (refusal) throw new ShopDisconnectedError(refusal);
     throw error;
   }
+  // The client throws on GraphQL errors; this covers a body that still has them.
   if (body.errors?.length) {
+    if (body.errors.some((item: any) => item?.extensions?.code === "ACCESS_DENIED")) {
+      throw new ShopDisconnectedError(`Shopify denied access: ${body.errors[0].message}`);
+    }
     throw new Error(
       `Shopify GraphQL error: ${body.errors.map((e: any) => e.message).join("; ")}`,
     );
@@ -107,6 +126,9 @@ async function waitForBulkResult(
     if (["FAILED", "CANCELED", "CANCELING", "EXPIRED"].includes(operation.status)) {
       // partialDataUrl is deliberately not used: a partial result would move
       // the watermark past orders that were never read.
+      if (operation.errorCode === "ACCESS_DENIED") {
+        throw new ShopDisconnectedError("Shopify denied the bulk query access to orders");
+      }
       throw new Error(
         `Bulk operation ${operation.status.toLowerCase()}: ${operation.errorCode ?? "unknown"}`,
       );
@@ -140,9 +162,13 @@ export async function createShopifyGateway(shop: string): Promise<ShopifyGateway
   try {
     ({ admin } = await unauthenticated.admin(shop));
   } catch (error) {
-    // The library throws when the store has no offline session.
-    const message = error instanceof Error ? error.message : "unknown error";
-    throw new ShopDisconnectedError(`No offline session: ${message}`);
+    // Only a missing session disconnects the store. Anything else here is
+    // session storage failing (the database is down or busy) and says nothing
+    // about the store.
+    if (error instanceof SessionNotFoundError) {
+      throw new ShopDisconnectedError("No offline session for this store");
+    }
+    throw error;
   }
 
   return {

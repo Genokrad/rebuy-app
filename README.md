@@ -287,8 +287,12 @@ A background job inside the web process (`app/background.server.ts`) fills it:
   fallback and for the last 90 days). USD figures use the rate of each
   order's day.
 
-Stores are called with their stored offline session; a store whose token
-Shopify refuses is marked disconnected until the app is opened in it again.
+Stores are called with their stored offline session. A store is marked
+disconnected, and not asked again until the app is opened in it, only when
+the refusal will not go away by itself: no offline session, a refused token
+(401), an unknown store (404) or access to orders denied. Every other failure
+(network, 5xx, throttling, a frozen store, our own database) is retried by
+the next hourly run. The database allows one open run per store.
 
 Environment:
 

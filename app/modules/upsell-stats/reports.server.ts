@@ -14,6 +14,9 @@ export type ReportFilter = {
   to: string;
   kind: ReportKind;
   includeCancelled: boolean;
+  // Count a bundle line only when it has one of these (upper-case) discounts;
+  // slider lines are not affected. Absent: every configured bundle discount.
+  onlyBundleDiscounts?: string[];
 };
 
 export const ORDER_SORTS = ["orderedAt", "revenue"] as const;
@@ -84,6 +87,11 @@ function kindSql(kind: ReportKind): Prisma.Sql {
   return Prisma.sql`TRUE`;
 }
 
+function bundleSubsetSql(filter: ReportFilter): Prisma.Sql {
+  if (!filter.onlyBundleDiscounts) return Prisma.sql`TRUE`;
+  return Prisma.sql`(l."isCartUpsell" OR l."bundleDiscounts" && ${filter.onlyBundleDiscounts}::text[])`;
+}
+
 // Orders of the filter, each with the factor that turns its amounts into USD
 // (NULL without a rate), and their counted lines with net revenue. `shop`
 // narrows to one store; null means every store.
@@ -112,7 +120,7 @@ function selectedSql(filter: ReportFilter, shop: string | null): Prisma.Sql {
       SELECT l.*, ${NET_REVENUE_SQL} AS "net", so."usdFactor"
       FROM "UpsellOrderLine" l
       JOIN selected_orders so ON so."shop" = l."shop" AND so."orderId" = l."orderId"
-      WHERE ${kindSql(filter.kind)}
+      WHERE ${kindSql(filter.kind)} AND ${bundleSubsetSql(filter)}
     )`;
 }
 

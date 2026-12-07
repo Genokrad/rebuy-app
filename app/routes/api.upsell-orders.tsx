@@ -1,8 +1,8 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 
-import type { ReportLine, ReportOrder } from "../modules/upsell-stats/reports.server";
-import { loadOrdersPage } from "../modules/upsell-stats/reports.server";
+import type { ReportFilter, ReportLine, ReportOrder } from "../modules/upsell-stats/reports.server";
+import { loadOrdersPage, loadTotals } from "../modules/upsell-stats/reports.server";
 import {
   BadRequestError,
   parseFilter,
@@ -29,7 +29,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const { session } = await authenticate.admin(request);
   const url = new URL(request.url);
 
-  let filter;
+  let filter: ReportFilter;
   try {
     const params = new URLSearchParams();
     for (const key of ["from", "to"]) {
@@ -58,6 +58,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
     : null;
   const matched = (line: ReportLine) =>
     allowed ? line.bundleDiscounts.filter((name) => allowed.has(name)) : line.bundleDiscounts;
+  // The database picks the lines and sums them, with the same expression as
+  // the statistics pages: nothing is added up again here.
+  if (allowed) filter = { ...filter, onlyBundleDiscounts: Array.from(allowed) };
 
   const orders: ReportOrder[] = [];
   for (let page = 1; ; page += 1) {
@@ -72,55 +75,39 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 
   const round2 = (amount: number) => Math.round(amount * 100) / 100;
-  const rows = orders
-    .map((order) => {
-      const lines = order.lines.filter(
-        (line) => line.isCartUpsell || matched(line).length > 0,
-      );
-      return {
-        order_id: order.orderId,
-        order_name: order.name,
-        created_at: order.orderedAt,
-        currency: order.currency,
-        upsell_revenue: round2(lines.reduce((sum, line) => sum + line.netRevenue, 0)),
-        discount_names: Array.from(new Set(lines.flatMap((line) => line.discountNames))),
-        matched_discounts: Array.from(new Set(lines.flatMap(matched))),
-        upsell_items: lines.map((line) => ({
-          title: line.title,
-          variant_id: line.variantId,
-          sku: line.sku,
-          quantity: line.quantity,
-          unit_price: line.quantity > 0 ? round2(line.originalTotal / line.quantity) : 0,
-          original_total: line.originalTotal,
-          discount_amount: line.discountTotal,
-          net_total: line.netRevenue,
-          is_upsell: line.isCartUpsell,
-          discount_names: line.discountNames,
-          matched_discounts: matched(line),
-        })),
-      };
-    })
-    .filter((row) => row.upsell_items.length > 0);
+  const rows = orders.map((order) => ({
+    order_id: order.orderId,
+    order_name: order.name,
+    created_at: order.orderedAt,
+    currency: order.currency,
+    upsell_revenue: order.revenue,
+    discount_names: Array.from(new Set(order.lines.flatMap((line) => line.discountNames))),
+    matched_discounts: Array.from(new Set(order.lines.flatMap(matched))),
+    upsell_items: order.lines.map((line) => ({
+      title: line.title,
+      variant_id: line.variantId,
+      sku: line.sku,
+      quantity: line.quantity,
+      unit_price: line.quantity > 0 ? round2(line.originalTotal / line.quantity) : 0,
+      original_total: line.originalTotal,
+      discount_amount: line.discountTotal,
+      net_total: line.netRevenue,
+      is_upsell: line.isCartUpsell,
+      discount_names: line.discountNames,
+      matched_discounts: matched(line),
+    })),
+  }));
 
-  const breakdown = new Map<string, { currency: string; total_upsell_revenue: number; orders_count: number }>();
-  for (const row of rows) {
-    const entry = breakdown.get(row.currency) ?? {
-      currency: row.currency,
-      total_upsell_revenue: 0,
-      orders_count: 0,
-    };
-    entry.total_upsell_revenue += row.upsell_revenue;
-    entry.orders_count += 1;
-    breakdown.set(row.currency, entry);
-  }
+  const totals = await loadTotals(filter, session.shop);
 
   return json({
     success: true,
     from: filter.from,
     to: filter.to,
-    currency_breakdown: Array.from(breakdown.values()).map((entry) => ({
-      ...entry,
-      total_upsell_revenue: round2(entry.total_upsell_revenue),
+    currency_breakdown: totals.map((row) => ({
+      currency: row.currency,
+      total_upsell_revenue: row.revenue,
+      orders_count: row.ordersCount,
     })),
     orders: rows,
   });

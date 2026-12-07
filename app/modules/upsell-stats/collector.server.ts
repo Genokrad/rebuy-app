@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+
 import prisma from "../../db.server";
 import {
   listConnectedShops,
@@ -30,13 +32,13 @@ export type CollectOutcome =
 
 type GatewayFactory = (shop: string) => Promise<ShopifyGateway>;
 
-// One run per store at a time in this process (Shopify also allows only one
-// bulk query per store). The app runs on a single machine; if it ever runs
-// on several, a second run fails on Shopify's side and writes are idempotent.
+// One open run per store: the database refuses a second one (partial unique
+// index UpsellSyncRun_one_open_per_shop), whichever process asks. The set
+// only saves this process the round trip.
 const collectingShops = new Set<string>();
 
-export function isCollecting(shop: string): boolean {
-  return collectingShops.has(shop);
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
 function searchQueryFor(syncedUntil: Date | null, now: Date): string {
@@ -114,17 +116,22 @@ export async function collectShop(
 ): Promise<CollectOutcome> {
   if (collectingShops.has(shop)) return { status: "busy" };
   collectingShops.add(shop);
-  const run = await prisma.upsellSyncRun
-    .create({ data: { shop }, select: { id: true } })
-    .catch((error: unknown) => {
-      collectingShops.delete(shop);
-      throw error;
-    });
+  let run: { id: string };
+  try {
+    run = await prisma.upsellSyncRun.create({ data: { shop }, select: { id: true } });
+  } catch (error) {
+    collectingShops.delete(shop);
+    // Another process has an open run for this store.
+    if (isUniqueViolation(error)) return { status: "busy" };
+    throw error;
+  }
 
+  // Writes the whole outcome, error included: a run that a restarting process
+  // closed as interrupted while it was still going ends with what really happened.
   const finish = (data: { error?: string; ordersFetched?: number; ordersStored?: number }) =>
     prisma.upsellSyncRun.update({
       where: { id: run.id },
-      data: { finishedAt: new Date(), ...data },
+      data: { finishedAt: new Date(), ...data, error: data.error ?? null },
     });
 
   try {
@@ -211,7 +218,9 @@ async function oldestWatermarkAgeMinutes(): Promise<number | null> {
 }
 
 // Runs left open by a process that died mid-run would read as "running"
-// forever. Called once at process start, before any run of this process.
+// forever and block the store's next run. Called once at process start,
+// before any run of this process. If another process is alive and mid-run,
+// its run is closed here too; it rewrites the outcome when it finishes.
 export async function closeInterruptedRuns(): Promise<void> {
   await prisma.upsellSyncRun.updateMany({
     where: { finishedAt: null },

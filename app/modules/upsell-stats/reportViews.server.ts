@@ -1,6 +1,5 @@
 import prisma from "../../db.server";
 import { latestFxDay } from "../fx-rates/fxRates.server";
-import { isCollecting } from "./collector.server";
 import type {
   OrderSort,
   OrdersPage,
@@ -97,9 +96,11 @@ export function parseOrdersOptions(params: URLSearchParams): {
   return { page, sort, descending: params.get("direction") !== "asc" };
 }
 
+// From the run journal, not from this process's memory: true whichever
+// process is running the store.
 const withCollecting = (status: ShopSyncStatus): ShopStatusView => ({
   ...status,
-  collecting: isCollecting(status.shop),
+  collecting: status.lastRun !== null && status.lastRun.finishedAt === null,
 });
 
 export async function buildSummary(filter: ReportFilter): Promise<SummaryView> {

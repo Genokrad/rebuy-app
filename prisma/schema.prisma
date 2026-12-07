@@ -318,6 +318,8 @@ model UpsellSyncRun {
 
   // Latest run of a store.
   @@index([shop, startedAt])
+  // Also, in SQL only (migration 20261207160000): a partial unique index
+  // "UpsellSyncRun_one_open_per_shop" on (shop) WHERE finishedAt IS NULL.
 }
 
 // Discount names (codes or automatic discount titles) that mark a bundle,
