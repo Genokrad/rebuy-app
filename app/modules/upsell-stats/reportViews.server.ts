@@ -1,5 +1,6 @@
 import prisma from "../../db.server";
 import { latestFxDay } from "../fx-rates/fxRates.server";
+import { ForbiddenError } from "./access.server";
 import type {
   OrderSort,
   OrdersPage,
@@ -14,6 +15,7 @@ import {
   loadOrdersPage,
   loadShopStatuses,
   loadTotals,
+  withReportSnapshot,
 } from "./reports.server";
 import { loadBundleDiscountNames } from "./upsellStore.server";
 
@@ -45,6 +47,8 @@ export type ShopReportView = {
 
 export type SettingsView = {
   bundleDiscountNames: string[];
+  // Whether the store the admin is open in may change the list (access.server.ts).
+  canEdit: boolean;
 };
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,19 +107,26 @@ const withCollecting = (status: ShopSyncStatus): ShopStatusView => ({
   collecting: status.lastRun !== null && status.lastRun.finishedAt === null,
 });
 
-export async function buildSummary(filter: ReportFilter): Promise<SummaryView> {
+// `onlyShop` narrows the summary to one store (a store that may not see the
+// others); null means every store.
+export async function buildSummary(
+  filter: ReportFilter,
+  onlyShop: string | null,
+): Promise<SummaryView> {
   const [statuses, totals, fxDay] = await Promise.all([
     loadShopStatuses(),
-    loadTotals(filter),
+    loadTotals(filter, onlyShop),
     latestFxDay(),
   ]);
   return {
     filter,
     fxDay,
-    shops: statuses.map((status) => ({
-      ...withCollecting(status),
-      totals: totals.filter((row) => row.shop === status.shop),
-    })),
+    shops: statuses
+      .filter((status) => onlyShop === null || status.shop === onlyShop)
+      .map((status) => ({
+        ...withCollecting(status),
+        totals: totals.filter((row) => row.shop === status.shop),
+      })),
   };
 }
 
@@ -127,9 +138,13 @@ export async function buildShopReport(
 ): Promise<ShopReportView | null> {
   const status = (await loadShopStatuses()).find((row) => row.shop === shop);
   if (!status) return null;
-  const [totals, orders, fxDay] = await Promise.all([
-    loadTotals(filter, shop),
-    loadOrdersPage(shop, filter, options),
+  const [[totals, orders], fxDay] = await Promise.all([
+    // The cards and the table from one snapshot: they add up even while the
+    // collector is writing.
+    withReportSnapshot(async (client) => [
+      await loadTotals(filter, shop, client),
+      await loadOrdersPage(shop, filter, options, client),
+    ] as const),
     latestFxDay(),
   ]);
   return {
@@ -143,8 +158,8 @@ export async function buildShopReport(
   };
 }
 
-export async function buildSettings(): Promise<SettingsView> {
-  return { bundleDiscountNames: await loadBundleDiscountNames() };
+export async function buildSettings(canEdit: boolean): Promise<SettingsView> {
+  return { bundleDiscountNames: await loadBundleDiscountNames(), canEdit };
 }
 
 export async function isConnectedShop(shop: string): Promise<boolean> {
@@ -155,9 +170,13 @@ export async function isConnectedShop(shop: string): Promise<boolean> {
   return Boolean(row) && row?.disconnectedAt === null;
 }
 
-// For the API routes: a BadRequestError becomes a 400 with its message;
+// For the API routes: a BadRequestError becomes a 400 and a ForbiddenError
+// a 403, with its message;
 // anything else is rethrown.
 export function badRequestResponse(error: unknown): Response {
+  if (error instanceof ForbiddenError) {
+    return Response.json({ error: error.message }, { status: 403 });
+  }
   if (error instanceof BadRequestError) {
     return Response.json({ error: error.message }, { status: 400 });
   }

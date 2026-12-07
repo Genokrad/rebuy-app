@@ -318,6 +318,7 @@ Environment:
 |---|---|---|
 | `BACKGROUND_JOBS` | on | `off` runs no background jobs in this process |
 | `UPSELL_SYNC_INTERVAL_MINUTES` | `60` | How often cart sales are collected |
+| `UPSELL_STATS_ADMIN_SHOPS` | empty | Comma-separated `*.myshopify.com` domains that see every store's statistics, the all-stores table, may update any store and edit the bundle discount list. Every other store sees and updates only itself. Empty: no store sees another |
 
 The app must run on a single machine that never stops (`fly.toml`): jobs do
 not run on a stopped machine, and a second machine would start competing

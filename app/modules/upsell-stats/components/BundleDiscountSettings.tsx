@@ -21,6 +21,7 @@ export function BundleDiscountSettings() {
   const [newName, setNewName] = useState("");
 
   const stored = settings.data?.bundleDiscountNames ?? [];
+  const canEdit = settings.data?.canEdit ?? false;
   const names = draft ?? stored;
   const isChanged = draft !== null && draft.join("\n") !== stored.join("\n");
 
@@ -43,7 +44,12 @@ export function BundleDiscountSettings() {
         </Text>
         <InlineStack gap="200" wrap>
           {names.map((name) => (
-            <Tag key={name} onRemove={() => setDraft(names.filter((item) => item !== name))}>
+            <Tag
+              key={name}
+              onRemove={
+                canEdit ? () => setDraft(names.filter((item) => item !== name)) : undefined
+              }
+            >
               {name}
             </Tag>
           ))}
@@ -58,6 +64,12 @@ export function BundleDiscountSettings() {
             </Text>
           )}
         </InlineStack>
+        {settings.data && !canEdit && (
+          <Text as="p" tone="subdued">
+            The list can be changed from the stores that manage the statistics of all stores.
+          </Text>
+        )}
+        {canEdit && (
         <InlineStack gap="200" blockAlign="end">
           <div onKeyDown={(event) => event.key === "Enter" && add()}>
             <TextField
@@ -73,6 +85,7 @@ export function BundleDiscountSettings() {
             Add
           </Button>
         </InlineStack>
+        )}
         {isChanged && (
           <Banner tone="warning">
             <BlockStack gap="200">
