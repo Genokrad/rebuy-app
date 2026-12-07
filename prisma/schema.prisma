@@ -240,4 +240,90 @@ model Shop {
   // cleared by the next admin visit. Background jobs skip such stores.
   disconnectedAt   DateTime? @db.Timestamptz(3)
   disconnectReason String?
+  // Collector watermark: every order Shopify changed before this moment has
+  // been collected. Null = the first full load has not finished (or was
+  // requested again by a change of the bundle discount list).
+  upsellSyncedUntil DateTime? @db.Timestamptz(3)
+
+  upsellOrders   UpsellOrder[]
+  upsellSyncRuns UpsellSyncRun[]
+}
+
+// Cart sales statistics (app/modules/upsell-stats). Source of truth is
+// Shopify; these rows are a copy written only by the background collector
+// and fully rewritten per order on every change, so a repeated run is a
+// no-op. Only orders with at least one qualifying line are kept.
+model UpsellOrder {
+  shop             String
+  orderId          String // gid://shopify/Order/…
+  name             String
+  // When the order was placed (Shopify), not when we collected it.
+  orderedAt        DateTime  @db.Timestamptz(3)
+  cancelledAt      DateTime? @db.Timestamptz(3)
+  // Shop currency: the currency of every amount on the order's lines.
+  currency         String    @db.VarChar(3)
+  // Shopify's own version of the order; a run never overwrites a newer one.
+  shopifyUpdatedAt DateTime  @db.Timestamptz(3)
+
+  shopRef Shop              @relation(fields: [shop], references: [shop])
+  lines   UpsellOrderLine[]
+
+  @@id([shop, orderId])
+  // Reports: one store, a range of days.
+  @@index([shop, orderedAt])
+}
+
+// One qualifying line item: added by the cart slider (_source = cart_upsell)
+// and / or carrying a bundle discount. Net revenue is not stored; it is
+// computed at read time from the columns below (netRevenueSql).
+model UpsellOrderLine {
+  shop            String
+  orderId         String
+  lineItemId      String // gid://shopify/LineItem/…
+  title           String
+  sku             String?
+  variantId       String?
+  quantity        Int
+  // Quantity left after refunds and order edits (Shopify currentQuantity).
+  currentQuantity Int
+  // For the ordered quantity, in shop currency: price before discounts and
+  // every discount allocated to the line (line-level and order-level).
+  originalTotal   Decimal  @db.Decimal(18, 2)
+  discountTotal   Decimal  @db.Decimal(18, 2)
+  isCartUpsell    Boolean
+  // Names from the bundle discount list found on the line (upper case).
+  bundleDiscounts String[]
+  // Every discount name on the line, as Shopify spells it (display only).
+  discountNames   String[]
+
+  order UpsellOrder @relation(fields: [shop, orderId], references: [shop, orderId], onDelete: Cascade)
+
+  @@id([shop, orderId, lineItemId])
+}
+
+// Journal of collector runs: what the admin shows as "last updated" and where
+// a failed run leaves its error. Old rows are pruned by the collector.
+model UpsellSyncRun {
+  id            String    @id @default(cuid())
+  shop          String
+  startedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  finishedAt    DateTime? @db.Timestamptz(3)
+  error         String?
+  // Lower bound the run asked Shopify for; null for a full load.
+  changedSince  DateTime? @db.Timestamptz(3)
+  ordersFetched Int?
+  ordersStored  Int?
+
+  shopRef Shop @relation(fields: [shop], references: [shop])
+
+  // Latest run of a store.
+  @@index([shop, startedAt])
+}
+
+// Discount names (codes or automatic discount titles) that mark a bundle,
+// upper case. App-wide. Changing the list makes every store load again
+// (Shop.upsellSyncedUntil is cleared in the same transaction).
+model BundleDiscountName {
+  name      String   @id
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
