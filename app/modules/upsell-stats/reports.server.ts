@@ -152,6 +152,21 @@ function selectedSql(filter: ReportFilter, shop: string | null): Prisma.Sql {
     )`;
 }
 
+// What a report reads through: the shared client, or the client of
+// withReportSnapshot when several reads must agree with each other.
+export type ReportClient = Pick<Prisma.TransactionClient, "$queryRaw">;
+
+// Runs several report reads on one snapshot of the database, so a collector
+// run writing meanwhile cannot make them disagree (a total that does not
+// match its orders, an order on two pages).
+export function withReportSnapshot<T>(read: (client: ReportClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(read, {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    maxWait: 10_000,
+    timeout: 60_000,
+  });
+}
+
 type TotalsRow = {
   shop: string;
   currency: string;
@@ -174,8 +189,9 @@ const toNumber = (value: Prisma.Decimal | null): number =>
 export async function loadTotals(
   filter: ReportFilter,
   shop: string | null = null,
+  client: ReportClient = prisma,
 ): Promise<ShopCurrencyTotals[]> {
-  const rows = await prisma.$queryRaw<TotalsRow[]>(Prisma.sql`
+  const rows = await client.$queryRaw<TotalsRow[]>(Prisma.sql`
     WITH ${selectedSql(filter, shop)}
     SELECT so."shop", so."currency",
       count(DISTINCT so."orderId") AS "ordersCount",
@@ -231,6 +247,7 @@ export async function loadOrdersPage(
   shop: string,
   filter: ReportFilter,
   options: { page: number; sort: OrderSort; descending: boolean; pageSize?: number },
+  client: ReportClient = prisma,
 ): Promise<OrdersPage> {
   const pageSize = options.pageSize ?? ORDERS_PAGE_SIZE;
   const page = Math.max(1, Math.floor(options.page));
@@ -238,7 +255,7 @@ export async function loadOrdersPage(
   const sortColumn =
     options.sort === "revenue" ? Prisma.sql`"revenue"` : Prisma.sql`"orderedAt"`;
 
-  const rows = await prisma.$queryRaw<OrderRow[]>(Prisma.sql`
+  const rows = await client.$queryRaw<OrderRow[]>(Prisma.sql`
     WITH ${selectedSql(filter, shop)}
     SELECT so."orderId", so."name", so."orderedAt", so."cancelledAt", so."currency",
       round(sum(sl."net"), 2) AS "revenue",
@@ -271,7 +288,7 @@ export async function loadOrdersPage(
   return {
     page,
     pageSize,
-    total: rows.length > 0 ? Number(rows[0].total) : await countOrders(shop, filter),
+    total: rows.length > 0 ? Number(rows[0].total) : await countOrders(shop, filter, client),
     orders: rows.map((row) => ({
       orderId: idToGid(row.orderId, "Order"),
       name: row.name,
@@ -296,8 +313,12 @@ export async function loadOrdersPage(
 }
 
 // Only needed for a page past the end, where no row carries the total.
-async function countOrders(shop: string, filter: ReportFilter): Promise<number> {
-  const rows = await prisma.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
+async function countOrders(
+  shop: string,
+  filter: ReportFilter,
+  client: ReportClient,
+): Promise<number> {
+  const rows = await client.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
     WITH ${selectedSql(filter, shop)}
     SELECT count(DISTINCT sl."orderId") AS "total" FROM selected_lines sl
   `);

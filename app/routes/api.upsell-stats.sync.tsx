@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
 
+import { seesAllStores } from "../modules/upsell-stats/access.server";
 import { collectShop } from "../modules/upsell-stats/collector.server";
 import { isConnectedShop } from "../modules/upsell-stats/reportViews.server";
 import { authenticate } from "../shopify.server";
@@ -14,6 +15,9 @@ export async function action({ request }: ActionFunctionArgs) {
   }
   const body = (await request.json().catch(() => null)) as { shop?: unknown } | null;
   const shop = typeof body?.shop === "string" ? body.shop : session.shop;
+  if (shop !== session.shop && !seesAllStores(session.shop)) {
+    return Response.json({ error: "This store may only update itself" }, { status: 403 });
+  }
   if (!(await isConnectedShop(shop))) {
     return Response.json({ error: "Unknown or disconnected store" }, { status: 404 });
   }

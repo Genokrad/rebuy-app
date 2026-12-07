@@ -19,6 +19,7 @@ import {
 import { TitleBar } from "@shopify/app-bridge-react";
 import { useMemo, useState } from "react";
 
+import { seesAllStores } from "../modules/upsell-stats/access.server";
 import { BundleDiscountSettings } from "../modules/upsell-stats/components/BundleDiscountSettings";
 import { ReportFilters } from "../modules/upsell-stats/components/ReportFilters";
 import { SyncStatus } from "../modules/upsell-stats/components/SyncStatus";
@@ -50,7 +51,10 @@ import { authenticate } from "../shopify.server";
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const params = new URL(request.url).searchParams;
-  const shops = await loadShopStatuses();
+  // The store picker lists what this store may see (access.server.ts).
+  const shops = (await loadShopStatuses()).filter(
+    (row) => row.shop === session.shop || seesAllStores(session.shop),
+  );
   const requested = params.get("shop");
   const shop =
     requested && shops.some((row) => row.shop === requested) ? requested : session.shop;

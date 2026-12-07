@@ -15,6 +15,7 @@ import {
 import { TitleBar } from "@shopify/app-bridge-react";
 import { useState } from "react";
 
+import { seesAllStores } from "../modules/upsell-stats/access.server";
 import { ReportFilters } from "../modules/upsell-stats/components/ReportFilters";
 import {
   formatDateTime,
@@ -29,9 +30,11 @@ import { buildSummary, parseFilter } from "../modules/upsell-stats/reportViews.s
 import { authenticate } from "../shopify.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
   const filter = parseFilter(new URLSearchParams());
-  return { filter, initial: await buildSummary(filter) };
+  // A store that may not see the others gets the table with itself alone.
+  const onlyShop = seesAllStores(session.shop) ? null : session.shop;
+  return { filter, initial: await buildSummary(filter, onlyShop) };
 };
 
 type ShopRow = SummaryView["shops"][number];

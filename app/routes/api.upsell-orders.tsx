@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 
 import type { ReportFilter, ReportLine, ReportOrder } from "../modules/upsell-stats/reports.server";
-import { loadOrdersPage, loadTotals } from "../modules/upsell-stats/reports.server";
+import { loadOrdersPage, loadTotals, withReportSnapshot } from "../modules/upsell-stats/reports.server";
 import {
   BadRequestError,
   parseFilter,
@@ -62,17 +62,23 @@ export async function loader({ request }: LoaderFunctionArgs) {
   // the statistics pages: nothing is added up again here.
   if (allowed) filter = { ...filter, onlyBundleDiscounts: Array.from(allowed) };
 
-  const orders: ReportOrder[] = [];
-  for (let page = 1; ; page += 1) {
-    const result = await loadOrdersPage(session.shop, filter, {
-      page,
-      sort: "orderedAt",
-      descending: false,
-      pageSize: PAGE_SIZE,
-    });
-    orders.push(...result.orders);
-    if (orders.length >= result.total || result.orders.length === 0) break;
-  }
+  // Every page and the totals from one snapshot of the database: a
+  // collector run writing meanwhile cannot repeat or drop an order between
+  // pages, or make the totals differ from the orders.
+  const { orders, totals } = await withReportSnapshot(async (client) => {
+    const orders: ReportOrder[] = [];
+    for (let page = 1; ; page += 1) {
+      const result = await loadOrdersPage(
+        session.shop,
+        filter,
+        { page, sort: "orderedAt", descending: false, pageSize: PAGE_SIZE },
+        client,
+      );
+      orders.push(...result.orders);
+      if (orders.length >= result.total || result.orders.length === 0) break;
+    }
+    return { orders, totals: await loadTotals(filter, session.shop, client) };
+  });
 
   const round2 = (amount: number) => Math.round(amount * 100) / 100;
   const rows = orders.map((order) => ({
@@ -97,8 +103,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
       matched_discounts: matched(line),
     })),
   }));
-
-  const totals = await loadTotals(filter, session.shop);
 
   return json({
     success: true,
